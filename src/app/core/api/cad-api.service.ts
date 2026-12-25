@@ -11,11 +11,14 @@ export class CadApiService {
 
   /**
    * Загрузить DXF-файл на сервер.
-   * Ожидает ответа вида {@code { points, polylines, warnings }}.
+   *
+   * @param file    файл .dxf
+   * @param invertY инвертировать ось Y (y → -y) при импорте
    */
-  importDxf(file: File): Promise<DxfImportResult> {
+  importDxf(file: File, invertY: boolean): Promise<DxfImportResult> {
     const form = new FormData();
     form.append('file', file);
+    form.append('invertY', String(invertY));
     return firstValueFrom(this.http.post<DxfImportResult>(`${this.api}/import`, form));
   }
 }

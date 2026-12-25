@@ -49,6 +49,27 @@
       }
     </div>
 
+    <!-- Опции импорта -->
+    @if (selectedFile() && !uploading()) {
+    <div class="import-options">
+      <label class="checkbox-row"
+             title="Включайте, если на карте после импорта всё отображается вверх ногами">
+        <input type="checkbox"
+               [ngModel]="invertY()"
+               (ngModelChange)="invertY.set($event)" />
+        <span class="checkbox-label">
+            Инвертировать ось Y <code>y → -y</code>
+          </span>
+      </label>
+      <p class="option-hint">
+        Включайте, если в файле ось Y направлена вниз (экранная/математическая
+        система) — например, карта после импорта отображается «вверх ногами».
+        В AutoCAD и большинстве геодезических программ Y растёт вверх,
+        и инверсия не нужна.
+      </p>
+    </div>
+    }
+
     <!-- Действия -->
     @if (selectedFile() && !uploading()) {
     <div class="actions">

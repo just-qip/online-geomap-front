@@ -1,11 +1,13 @@
 import { Component, inject, signal } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { RouterModule } from '@angular/router';
 import { CadApiService } from '../../core/api/cad-api.service';
 import { DxfImportResult } from '../../core/models';
 
 @Component({
   selector: 'app-dxf-import',
-  imports: [DecimalPipe],
+  imports: [DecimalPipe, FormsModule, RouterModule],
   templateUrl: './dxf-import.component.html',
   styleUrl: './dxf-import.component.css',
 })
@@ -15,6 +17,7 @@ export class DxfImportComponent {
   readonly selectedFile = signal<File | null>(null);
   readonly uploading = signal(false);
   readonly dragOver = signal(false);
+  readonly invertY = signal(false);
   readonly result = signal<DxfImportResult | null>(null);
   readonly error = signal<string | null>(null);
 
@@ -73,7 +76,7 @@ export class DxfImportComponent {
     this.result.set(null);
 
     try {
-      const res = await this.cadApi.importDxf(file);
+      const res = await this.cadApi.importDxf(file, this.invertY());
       this.result.set(res);
       this.selectedFile.set(null);
     } catch (err: unknown) {
