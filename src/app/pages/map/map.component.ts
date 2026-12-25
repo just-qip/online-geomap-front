@@ -40,7 +40,7 @@ export class MapComponent {
   @ViewChild('svg', { static: true }) svgRef!: ElementRef<SVGSVGElement>;
   @ViewChild('mapContainer', { static: true }) mapContainerRef!: ElementRef<HTMLDivElement>;
 
-  // ---------- Размеры viewBox ----------
+  // ---------- Размеры viewBox (в CSS-пикселях) ----------
   readonly viewBoxW = signal(800);
   readonly viewBoxH = signal(600);
 
@@ -49,7 +49,7 @@ export class MapComponent {
   readonly centerY = signal(300);
   readonly zoom = signal(1);
 
-  // ---------- UI ----------
+  // ---------- UI-состояние ----------
   readonly mode = signal<Mode>('view');
   readonly selectedId = signal<number | null>(null);
   readonly selectedPolylineId = signal<number | null>(null);
@@ -146,12 +146,14 @@ export class MapComponent {
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
+    // Debounce для bbox
     effect(() => {
       const b = this.currentBbox();
       if (this.debounceTimer) clearTimeout(this.debounceTimer);
       this.debounceTimer = setTimeout(() => this.debouncedBbox.set(b), 200);
     });
 
+    // ResizeObserver: viewBox = реальные пиксели контейнера
     afterNextRender(() => {
       const el = this.mapContainerRef.nativeElement;
       const ro = new ResizeObserver((entries) => {
@@ -171,6 +173,7 @@ export class MapComponent {
   }
 
   geodeticToScreenY(gy: number): number {
+    // Y-ось перевёрнута: геодезическая растёт вверх, экранная — вниз
     return this.viewBoxH() / 2 - (gy - this.centerY()) * this.zoom();
   }
 
@@ -182,9 +185,11 @@ export class MapComponent {
     return (this.viewBoxH() / 2 - sy) / this.zoom() + this.centerY();
   }
 
-  // ---------- Отрисовка линий: точки для <polyline> ----------
+  // ---------- Отрисовка линий ----------
 
+  /** Преобразует вершины линии в строку для SVG-атрибута points. Null-safe. */
   polylinePointsAttr(pl: Polyline): string {
+    if (!pl.vertices || pl.vertices.length === 0) return '';
     return pl.vertices
       .map((v) => `${this.geodeticToScreenX(v.x)},${this.geodeticToScreenY(v.y)}`)
       .join(' ');
@@ -253,10 +258,12 @@ export class MapComponent {
   // ---------- Клик по карте ----------
 
   onMapClick(e: MouseEvent): void {
+    // Сначала обрабатываем drag — если было панорамирование, клик игнорируем
     if (this.wasDrag) {
       this.wasDrag = false;
       return;
     }
+    // В edit-режиме клик по пустому месту ничего не делает
     if (this.mode() === 'edit') return;
 
     const svgPt = this.eventToViewBox(e);
@@ -266,8 +273,10 @@ export class MapComponent {
     const gy = +this.screenToGeodeticY(svgPt.y).toFixed(2);
 
     if (this.mode() === 'create') {
+      // Уже в форме новой точки — просто обновляем координаты
       this.form.update((f) => ({ ...f, x: gx, y: gy }));
     } else if (this.mode() === 'draw') {
+      // Рисование линии — добавляем вершину
       this.drawVertices.update((arr) => [...arr, { x: gx, y: gy, z: 0 }]);
     } else {
       // view → создаём новую точку
@@ -281,8 +290,22 @@ export class MapComponent {
   // ---------- Клик по точке ----------
 
   onPointClick(p: Point, e: MouseEvent): void {
+    // В draw-режиме НЕ перехватываем событие — оно должно дойти до onMapClick
+    // и добавить вершину в эту точку.
+    if (this.mode() === 'draw') return;
+
+    // После панорамирования клик по точке не считается выбором
+    if (this.wasDrag) return;
+
     e.stopPropagation();
-    if (this.mode() === 'create' || this.mode() === 'draw') return;
+
+    // В create-режиме клик по точке подставляет её координаты в форму
+    if (this.mode() === 'create') {
+      this.form.update((f) => ({ ...f, x: p.x, y: p.y, z: p.z ?? 0 }));
+      return;
+    }
+
+    // view / edit → переключаемся на эту точку
     this.selectedId.set(p.id);
     this.selectedPolylineId.set(null);
     this.mode.set('edit');
@@ -299,20 +322,26 @@ export class MapComponent {
   // ---------- Клик по линии ----------
 
   onPolylineClick(pl: Polyline, e: MouseEvent): void {
+    // В draw-режиме пропускаем наверх — onMapClick добавит вершину
+    if (this.mode() === 'draw') return;
+
+    if (this.wasDrag) return;
+
     e.stopPropagation();
-    if (this.mode() === 'create' || this.mode() === 'draw') return;
+    if (this.mode() === 'create') return;
+
     this.selectedPolylineId.set(pl.id);
     this.selectedId.set(null);
     this.polyForm.set({
       name: pl.name,
       description: pl.description ?? '',
       closed: pl.closed,
-      vertices: pl.vertices.map((v) => ({ ...v })),
+      vertices: (pl.vertices ?? []).map((v) => ({ ...v })),
     });
     this.mode.set('edit');
   }
 
-  // ---------- Режим рисования линий ----------
+  // ---------- Режим рисования ----------
 
   startDrawLine(): void {
     this.cancelForm();
@@ -343,10 +372,14 @@ export class MapComponent {
     this.actionError.set(null);
   }
 
-  // ---------- Сохранение точки / линии ----------
+  // ---------- Сохранение ----------
 
   async saveForm(): Promise<void> {
     if (this.saving()) return;
+    if (!this.form().number?.trim()) {
+      this.actionError.set('Укажите номер точки');
+      return;
+    }
     this.saving.set(true);
     this.actionError.set(null);
 
@@ -368,6 +401,13 @@ export class MapComponent {
 
   async savePolyline(): Promise<void> {
     if (this.saving()) return;
+
+    // Проверяем имя до set(saving) — чтобы не залипало
+    if (!this.polyForm().name?.trim()) {
+      this.actionError.set('Укажите название линии');
+      return;
+    }
+
     this.saving.set(true);
     this.actionError.set(null);
 
@@ -377,10 +417,6 @@ export class MapComponent {
           ...this.polyForm(),
           vertices: this.drawVertices(),
         };
-        if (!req.name.trim()) {
-          this.actionError.set('Укажите название линии');
-          return;
-        }
         await this.polyApi.create(req);
       } else if (this.selectedPolylineId() !== null) {
         await this.polyApi.update(this.selectedPolylineId()!, this.polyForm());

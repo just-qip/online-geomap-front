@@ -49,7 +49,7 @@
                 [attr.x2]="geodeticToScreenX(0)" [attr.y2]="viewBoxH()" class="axis-y" />
         </g>
 
-        <!-- Линии -->
+        <!-- Сохранённые линии -->
         <g class="polylines">
           @for (pl of polylines(); track pl.id) {
           @if (pl.closed) {
@@ -354,7 +354,7 @@
         @for (pl of polylines(); track pl.id) {
         <tr class="row-clickable" (click)="onPolylineClick(pl, $event)">
           <td>{{ pl.name }}</td>
-          <td class="mono">{{ pl.vertices.length }}</td>
+          <td class="mono">{{ pl.vertices?.length ?? 0 }}</td>
           <td>{{ pl.closed ? 'да' : 'нет' }}</td>
           <td>
             <button class="btn-icon" (click)="deletePolyline(pl, $event)" title="Удалить">✕</button>
