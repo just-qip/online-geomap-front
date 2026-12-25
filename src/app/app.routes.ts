@@ -21,6 +21,12 @@ export const routes: Routes = [
           import('./pages/dxf-import/dxf-import.component').then((m) => m.DxfImportComponent),
         title: 'Импорт DXF',
       },
+      {
+        path: 'point-import',
+        loadComponent: () =>
+          import('./pages/point-import/point-import.component').then((m) => m.PointImportComponent),
+        title: 'Импорт точек',
+      },
     ],
   },
   { path: '**', redirectTo: '' },

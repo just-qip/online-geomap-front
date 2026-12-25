@@ -1,0 +1,53 @@
+<div class="import-page">
+  <div class="import-card">
+    <div class="card-header">
+      <h2>Импорт точек</h2>
+      <p class="hint">
+        Вставьте список точек — по одной на строку, колонки разделены пробелом или табом:
+        <code>номер&nbsp;Z&nbsp;X&nbsp;Y</code> (высота, восток, север).
+      </p>
+    </div>
+
+    <div class="editor">
+      <textarea
+        class="points-textarea"
+        rows="16"
+        [ngModel]="text()"
+        (ngModelChange)="text.set($event)"
+        placeholder="1 151.658 86304.0889 78455.8331&#10;2 151.829 86316.0541 78484.3832"></textarea>
+    </div>
+
+    @if (error(); as err) {
+    <div class="error-message">
+      <span class="error-icon">⚠</span>
+      <span class="error-text">{{ err }}</span>
+    </div>
+    }
+
+    <div class="actions">
+      <button class="btn" (click)="import()" [disabled]="loading() || !text().trim()">
+        {{ loading() ? 'Импорт…' : 'Импортировать' }}
+      </button>
+      <button class="btn btn-secondary" (click)="clear()" [disabled]="loading()">Очистить</button>
+    </div>
+
+    @if (summary(); as s) {
+    <div class="result-card">
+      <div class="result-header success"><span>✓</span> Импорт завершён</div>
+      <div class="result-body">
+        <div class="stat-grid">
+          <div class="stat">
+            <div class="stat-value">{{ s.created }}</div>
+            <div class="stat-label">создано</div>
+          </div>
+          <div class="stat">
+            <div class="stat-value">{{ s.failed }}</div>
+            <div class="stat-label">ошибок</div>
+          </div>
+        </div>
+        <a routerLink="/map" class="btn btn-link">Перейти к карте →</a>
+      </div>
+    </div>
+    }
+  </div>
+</div>
