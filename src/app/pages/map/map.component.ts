@@ -37,6 +37,10 @@ export class MapComponent {
   /** Радиус прилипания к существующей точке в экранных пикселях. */
   readonly SNAP_RADIUS_PX = 15;
 
+  /** Минимальный и максимальный зум. */
+  private readonly MIN_ZOOM = 1e-7;
+  private readonly MAX_ZOOM = 50;
+
   /** Дефолтный цвет линии, если стиль не задан. */
   private readonly DEFAULT_STROKE = '#38a169';
 
@@ -56,10 +60,7 @@ export class MapComponent {
     9: '#C0C0C0',
   };
 
-  /**
-   * Стандартные паттерны штрихов AutoCAD (в единицах чертежа).
-   * Значения — чередование длины штриха и промежутка.
-   */
+  /** Стандартные паттерны штрихов AutoCAD (в единицах чертежа). */
   private readonly LINETYPE_PATTERNS: Record<string, number[]> = {
     CONTINUOUS: [],
     DASHED: [12.7, 6.35],
@@ -72,7 +73,6 @@ export class MapComponent {
     DIVIDE: [12.7, 6.35, 6.35, 6.35],
   };
 
-  /** Список типов линий для UI-селектора. */
   readonly linetypeOptions = [
     'CONTINUOUS',
     'DASHED',
@@ -85,7 +85,6 @@ export class MapComponent {
     'DIVIDE',
   ];
 
-  /** Стандартные значения lineweight (в 1/100 мм). */
   readonly lineweightOptions = [
     0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200,
   ];
@@ -101,10 +100,16 @@ export class MapComponent {
   readonly viewBoxW = signal(800);
   readonly viewBoxH = signal(600);
 
+  /** Флаг: ResizeObserver уже установил размеры контейнера. */
+  private readonly viewBoxReady = signal(false);
+
   // ---------- Карта ----------
   readonly centerX = signal(350);
   readonly centerY = signal(300);
   readonly zoom = signal(1);
+
+  /** Признак того, что пользователь уже взаимодействовал с картой. */
+  private readonly userInteracted = signal(false);
 
   // ---------- UI-состояние ----------
   readonly mode = signal<Mode>('view');
@@ -160,18 +165,12 @@ export class MapComponent {
     return id === null ? null : (this.polylines().find((l) => l.id === id) ?? null);
   });
 
-  /** Текущий цвет в color-picker = эффективный цвет полиформы. */
   readonly polyFormColor = computed(() => this.resolveStroke(this.polyForm().style));
-
-  /** Текущий тип линии в селекторе. */
   readonly polyFormLinetype = computed(() => this.polyForm().style?.linetype ?? 'CONTINUOUS');
-
-  /** Текущая толщина в селекторе. */
   readonly polyFormLineweight = computed(
     () => this.polyForm().style?.lineweight ?? this.DEFAULT_LINEWEIGHT,
   );
 
-  /** Атрибут points для SVG-превью линии: нарисованные вершины + курсор/снап. */
   readonly draftPointsAttr = computed(() => {
     const verts = this.drawVertices();
     const preview = this.cursorGeo();
@@ -186,7 +185,10 @@ export class MapComponent {
   private readonly gridStep = computed<number>(() => {
     const targetPx = 100;
     const rawWorld = targetPx / this.zoom();
-    const steps = [1, 5, 10, 50, 100, 500, 1000, 5000, 10000, 50000];
+    const steps = [
+      1, 5, 10, 50, 100, 500, 1000, 5000, 10_000, 50_000, 100_000, 500_000, 1_000_000, 5_000_000,
+      10_000_000, 50_000_000, 100_000_000,
+    ];
     for (const s of steps) if (s >= rawWorld) return s;
     return steps[steps.length - 1];
   });
@@ -234,6 +236,30 @@ export class MapComponent {
       this.debounceTimer = setTimeout(() => this.debouncedBbox.set(b), 200);
     });
 
+    // Авто-вписывание: если данные не полностью помещаются во viewport
+    // и пользователь ещё не взаимодействовал — вписываем.
+    effect(() => {
+      const poly = this.polylines();
+      const pts = this.points();
+      if (this.userInteracted()) return;
+      if (!this.viewBoxReady()) return;
+      if (poly.length === 0 && pts.length === 0) return;
+
+      const b = this.currentBbox();
+      const bounds = this.computeDataBounds();
+      if (!bounds) return;
+
+      const allVisible =
+        bounds.minX >= b.minX &&
+        bounds.maxX <= b.maxX &&
+        bounds.minY >= b.minY &&
+        bounds.maxY <= b.maxY;
+
+      if (!allVisible) {
+        this.zoomToFit();
+      }
+    });
+
     // ResizeObserver: viewBox = реальные пиксели контейнера
     afterNextRender(() => {
       const el = this.mapContainerRef.nativeElement;
@@ -241,6 +267,7 @@ export class MapComponent {
         const r = entries[0].contentRect;
         this.viewBoxW.set(Math.max(1, Math.round(r.width)));
         this.viewBoxH.set(Math.max(1, Math.round(r.height)));
+        this.viewBoxReady.set(true);
       });
       ro.observe(el);
       this.destroyRef.onDestroy(() => ro.disconnect());
@@ -254,7 +281,6 @@ export class MapComponent {
   }
 
   geodeticToScreenY(gy: number): number {
-    // Y-ось перевёрнута: геодезическая растёт вверх, экранная — вниз
     return this.viewBoxH() / 2 - (gy - this.centerY()) * this.zoom();
   }
 
@@ -268,10 +294,6 @@ export class MapComponent {
 
   // ---------- Стили линий (DXF → SVG) ----------
 
-  /**
-   * Преобразует стиль DXF в SVG-цвет.
-   * Приоритет: trueColor > aciColor > дефолт.
-   */
   resolveStroke(style?: LineStyle | null): string {
     if (!style) return this.DEFAULT_STROKE;
     if (style.trueColor) return style.trueColor;
@@ -282,21 +304,13 @@ export class MapComponent {
     return this.DEFAULT_STROKE;
   }
 
-  /**
-   * Преобразует DXF-lineweight (1/100 мм) в SVG stroke-width (px).
-   * 25 = 0.25 мм → ≈1 px. Минимум — 1 px, чтобы линия была видна.
-   */
   resolveStrokeWidth(style?: LineStyle | null): number {
     const lw = style?.lineweight ?? this.DEFAULT_LINEWEIGHT;
     const mm = lw / 100;
-    const px = mm * 3.78; // 96 dpi / 25.4
+    const px = mm * 3.78;
     return Math.max(1, px);
   }
 
-  /**
-   * Преобразует тип линии DXF в SVG stroke-dasharray.
-   * Возвращает {@code null} для сплошной линии.
-   */
   resolveDashArray(style?: LineStyle | null): string | null {
     if (!style?.linetype) return null;
     const pattern = this.LINETYPE_PATTERNS[style.linetype.toUpperCase()];
@@ -305,11 +319,6 @@ export class MapComponent {
     return pattern.map((v) => (v * scale).toFixed(2)).join(' ');
   }
 
-  /**
-   * ACI-индекс (1..255) → #RRGGBB.
-   * Стандартная палитра AutoCAD: 1..9 — базовые цвета,
-   * 10..249 — цветовой круг, 250..255 — серые.
-   */
   private aciToHex(aci: number): string | null {
     if (aci < 1 || aci > 255) return null;
     if (aci <= 9) return this.ACI_BASE[aci] ?? null;
@@ -337,7 +346,6 @@ export class MapComponent {
     return this.hslToHex(hue, sat, lum);
   }
 
-  /** HSL → #RRGGBB. */
   private hslToHex(h: number, s: number, l: number): string {
     const sn = s / 100;
     const ln = l / 100;
@@ -353,28 +361,76 @@ export class MapComponent {
 
   // ---------- Атрибуты для конкретной линии ----------
 
-  /** Цвет линии: красный для выбранной, иначе из стиля. */
   polylineStrokeColor(pl: Polyline): string {
     return pl.id === this.selectedPolylineId() ? '#f56565' : this.resolveStroke(pl.style);
   }
 
-  /** Толщина линии: +1 px для выбранной. */
   polylineStrokeWidth(pl: Polyline): number {
     const base = this.resolveStrokeWidth(pl.style);
     return pl.id === this.selectedPolylineId() ? base + 1 : base;
   }
 
-  /** Штрих линии. */
   polylineDashArray(pl: Polyline): string | null {
     return this.resolveDashArray(pl.style);
   }
 
-  /** Точки для SVG-атрибута points. Null-safe. */
   polylinePointsAttr(pl: Polyline): string {
     if (!pl.vertices || pl.vertices.length === 0) return '';
     return pl.vertices
       .map((v) => `${this.geodeticToScreenX(v.x)},${this.geodeticToScreenY(v.y)}`)
       .join(' ');
+  }
+
+  // ---------- Zoom to fit ----------
+
+  private computeDataBounds(): { minX: number; maxX: number; minY: number; maxY: number } | null {
+    let minX = Infinity,
+      maxX = -Infinity;
+    let minY = Infinity,
+      maxY = -Infinity;
+    let hasData = false;
+
+    for (const p of this.points()) {
+      hasData = true;
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+
+    for (const pl of this.polylines()) {
+      if (!pl.vertices) continue;
+      for (const v of pl.vertices) {
+        hasData = true;
+        if (v.x < minX) minX = v.x;
+        if (v.x > maxX) maxX = v.x;
+        if (v.y < minY) minY = v.y;
+        if (v.y > maxY) maxY = v.y;
+      }
+    }
+
+    return hasData ? { minX, maxX, minY, maxY } : null;
+  }
+
+  /**
+   * Вписать все данные в видимую область с 10% отступом.
+   */
+  zoomToFit(): void {
+    const bounds = this.computeDataBounds();
+    if (!bounds) return;
+
+    const w = Math.max(bounds.maxX - bounds.minX, 1e-6);
+    const h = Math.max(bounds.maxY - bounds.minY, 1e-6);
+    const padding = 1.1;
+
+    const zoomX = this.viewBoxW() / (w * padding);
+    const zoomY = this.viewBoxH() / (h * padding);
+    const newZoom = Math.max(this.MIN_ZOOM, Math.min(this.MAX_ZOOM, Math.min(zoomX, zoomY)));
+
+    this.centerX.set((bounds.minX + bounds.maxX) / 2);
+    this.centerY.set((bounds.minY + bounds.maxY) / 2);
+    this.zoom.set(newZoom);
+    this.userInteracted.set(true);
   }
 
   // ---------- Snap / курсор ----------
@@ -433,20 +489,11 @@ export class MapComponent {
     });
   }
 
-  /**
-   * Добавляет вершину в черновик линии.
-   * - отбрасывает повтор подряд идущих вершин;
-   * - если кликнули в первую вершину (при >= 3 уже поставленных),
-   *   не добавляет дубликат, а автоматически ставит closed=true.
-   */
   private addDrawVertex(v: Vertex): void {
     const existing = this.drawVertices();
     const last = existing[existing.length - 1];
-
-    // Повторный клик в ту же точку подряд — игнорируем
     if (last && this.sameVertex(last, v)) return;
 
-    // Клик в стартовую вершину при наличии >= 3 вершин — замыкаем контур
     if (existing.length >= 3 && this.sameVertex(existing[0], v)) {
       this.polyForm.update((f) => ({ ...f, closed: true }));
       return;
@@ -460,11 +507,6 @@ export class MapComponent {
     return Math.abs(a.x - b.x) < eps && Math.abs(a.y - b.y) < eps && Math.abs(a.z - b.z) < eps;
   }
 
-  /**
-   * Нормализация вершин перед сохранением.
-   * Для замкнутого контура убирает последнюю вершину, если она
-   * совпадает с первой (иначе в DXF получится вырожденная сторона).
-   */
   private normalizeVertices(vertices: Vertex[], closed: boolean): Vertex[] {
     if (!closed || vertices.length < 2) return vertices;
     const first = vertices[0];
@@ -485,8 +527,12 @@ export class MapComponent {
     const gxBefore = this.screenToGeodeticX(svgPt.x);
     const gyBefore = this.screenToGeodeticY(svgPt.y);
 
-    const newZoom = Math.max(0.05, Math.min(50, this.zoom() * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+    const newZoom = Math.max(
+      this.MIN_ZOOM,
+      Math.min(this.MAX_ZOOM, this.zoom() * (e.deltaY < 0 ? 1.15 : 1 / 1.15)),
+    );
     this.zoom.set(newZoom);
+    this.userInteracted.set(true);
 
     this.centerX.set(gxBefore - (svgPt.x - this.viewBoxW() / 2) / newZoom);
     this.centerY.set(gyBefore + (svgPt.y - this.viewBoxH() / 2) / newZoom);
@@ -495,15 +541,17 @@ export class MapComponent {
   }
 
   zoomIn(): void {
-    this.zoom.update((z) => Math.min(50, z * 1.5));
+    this.zoom.update((z) => Math.min(this.MAX_ZOOM, z * 1.5));
     this.cursorGeo.set(null);
     this.snapPoint.set(null);
+    this.userInteracted.set(true);
   }
 
   zoomOut(): void {
-    this.zoom.update((z) => Math.max(0.05, z / 1.5));
+    this.zoom.update((z) => Math.max(this.MIN_ZOOM, z / 1.5));
     this.cursorGeo.set(null);
     this.snapPoint.set(null);
+    this.userInteracted.set(true);
   }
 
   resetZoom(): void {
@@ -512,10 +560,12 @@ export class MapComponent {
     this.centerY.set(300);
     this.cursorGeo.set(null);
     this.snapPoint.set(null);
+    this.userInteracted.set(true);
   }
 
   onMouseDown(e: MouseEvent): void {
     if (e.button !== 0) return;
+    this.userInteracted.set(true);
     this.dragging = true;
     this.wasDrag = false;
     this.dragStartX = e.clientX;
@@ -654,8 +704,6 @@ export class MapComponent {
   undoDrawVertex(): void {
     this.drawVertices.update((arr) => arr.slice(0, -1));
   }
-
-  // ---------- Обновление стиля из формы ----------
 
   updateStyleLinetype(linetype: string): void {
     this.polyForm.update((f) => ({

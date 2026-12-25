@@ -13,6 +13,7 @@
         <button class="btn btn-secondary" (click)="zoomOut()" title="Уменьшить">−</button>
         <button class="btn btn-secondary" (click)="zoomIn()" title="Увеличить">+</button>
         <button class="btn btn-secondary" (click)="resetZoom()" title="Сбросить">⟲</button>
+        <button class="btn btn-secondary" (click)="zoomToFit()" title="Вписать всё в экран">⤢ Вписать</button>
         @if (mode() !== 'draw') {
         <button class="btn" (click)="startDrawLine()" title="Начать рисовать линию">
           ✎ Линия
