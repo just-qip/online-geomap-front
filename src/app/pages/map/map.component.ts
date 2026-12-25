@@ -14,9 +14,17 @@ import { DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { httpResource } from '@angular/common/http';
 import { PointApiService } from '../../core/api/point-api.service';
-import { Point, PointRequest, BboxQuery } from '../../core/models';
+import { PolylineApiService } from '../../core/api/polyline-api.service';
+import {
+  Point,
+  PointRequest,
+  BboxQuery,
+  Polyline,
+  PolylineRequest,
+  Vertex,
+} from '../../core/models';
 
-type Mode = 'view' | 'create' | 'edit';
+type Mode = 'view' | 'create' | 'edit' | 'draw';
 
 @Component({
   selector: 'app-map',
@@ -26,24 +34,28 @@ type Mode = 'view' | 'create' | 'edit';
 })
 export class MapComponent {
   private readonly api = inject(PointApiService);
+  private readonly polyApi = inject(PolylineApiService);
   private readonly destroyRef = inject(DestroyRef);
 
   @ViewChild('svg', { static: true }) svgRef!: ElementRef<SVGSVGElement>;
   @ViewChild('mapContainer', { static: true }) mapContainerRef!: ElementRef<HTMLDivElement>;
 
-  // ---------- Размеры viewBox (в CSS-пикселях, 1 единица = 1 px) ----------
+  // ---------- Размеры viewBox ----------
   readonly viewBoxW = signal(800);
   readonly viewBoxH = signal(600);
 
-  // ---------- Состояние карты ----------
+  // ---------- Карта ----------
   readonly centerX = signal(350);
   readonly centerY = signal(300);
   readonly zoom = signal(1);
 
-  // ---------- Состояние UI ----------
+  // ---------- UI ----------
   readonly mode = signal<Mode>('view');
   readonly selectedId = signal<number | null>(null);
+  readonly selectedPolylineId = signal<number | null>(null);
   readonly form = signal<PointRequest>(this.emptyForm());
+  readonly polyForm = signal<PolylineRequest>(this.emptyPolyForm());
+  readonly drawVertices = signal<Vertex[]>([]);
   readonly saving = signal(false);
   readonly actionError = signal<string | null>(null);
 
@@ -70,7 +82,12 @@ export class MapComponent {
     { defaultValue: [] },
   );
 
+  private readonly polylinesResource = httpResource<Polyline[]>(() => this.polyApi.listUrl, {
+    defaultValue: [],
+  });
+
   readonly points = computed(() => this.pointsResource.value() ?? []);
+  readonly polylines = computed(() => this.polylinesResource.value() ?? []);
   readonly loading = computed(() => this.pointsResource.isLoading());
   readonly error = computed(() => this.actionError() ?? this.resourceError());
 
@@ -79,11 +96,15 @@ export class MapComponent {
     return id === null ? null : (this.points().find((p) => p.id === id) ?? null);
   });
 
+  readonly selectedPolyline = computed<Polyline | null>(() => {
+    const id = this.selectedPolylineId();
+    return id === null ? null : (this.polylines().find((l) => l.id === id) ?? null);
+  });
+
   // ---------- Адаптивная сетка ----------
-  /** Шаг сетки в мировых координатах, подобранный под текущий zoom. */
   private readonly gridStep = computed<number>(() => {
-    const targetPx = 100; // желаемое расстояние в пикселях
-    const rawWorld = targetPx / this.zoom(); // сколько это в мировых единицах
+    const targetPx = 100;
+    const rawWorld = targetPx / this.zoom();
     const steps = [1, 5, 10, 50, 100, 500, 1000, 5000, 10000, 50000];
     for (const s of steps) if (s >= rawWorld) return s;
     return steps[steps.length - 1];
@@ -125,14 +146,12 @@ export class MapComponent {
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
-    // Debounce для bbox
     effect(() => {
       const b = this.currentBbox();
       if (this.debounceTimer) clearTimeout(this.debounceTimer);
       this.debounceTimer = setTimeout(() => this.debouncedBbox.set(b), 200);
     });
 
-    // Наблюдаем за размером контейнера — синхронизируем viewBox с пикселями
     afterNextRender(() => {
       const el = this.mapContainerRef.nativeElement;
       const ro = new ResizeObserver((entries) => {
@@ -152,7 +171,6 @@ export class MapComponent {
   }
 
   geodeticToScreenY(gy: number): number {
-    // Y-ось перевёрнута: геодезическая растёт вверх, экранная — вниз
     return this.viewBoxH() / 2 - (gy - this.centerY()) * this.zoom();
   }
 
@@ -164,7 +182,15 @@ export class MapComponent {
     return (this.viewBoxH() / 2 - sy) / this.zoom() + this.centerY();
   }
 
-  // ---------- Zoom ----------
+  // ---------- Отрисовка линий: точки для <polyline> ----------
+
+  polylinePointsAttr(pl: Polyline): string {
+    return pl.vertices
+      .map((v) => `${this.geodeticToScreenX(v.x)},${this.geodeticToScreenY(v.y)}`)
+      .join(' ');
+  }
+
+  // ---------- Zoom / pan ----------
 
   onWheel(e: WheelEvent): void {
     e.preventDefault();
@@ -177,7 +203,6 @@ export class MapComponent {
     const newZoom = Math.max(0.05, Math.min(50, this.zoom() * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
     this.zoom.set(newZoom);
 
-    // Держим курсор на той же мировой точке
     this.centerX.set(gxBefore - (svgPt.x - this.viewBoxW() / 2) / newZoom);
     this.centerY.set(gyBefore + (svgPt.y - this.viewBoxH() / 2) / newZoom);
   }
@@ -195,8 +220,6 @@ export class MapComponent {
     this.centerX.set(350);
     this.centerY.set(300);
   }
-
-  // ---------- Pan ----------
 
   onMouseDown(e: MouseEvent): void {
     if (e.button !== 0) return;
@@ -218,9 +241,7 @@ export class MapComponent {
       this.wasDrag = true;
     }
 
-    // viewBox = CSS-пиксели, поэтому kx=ky=1 — экранные пиксели совпадают с viewBox-единицами
     this.centerX.set(this.dragStartCenterX - dx / this.zoom());
-    // При движении мыши вниз (dy>0) смотрим севернее
     this.centerY.set(this.dragStartCenterY + dy / this.zoom());
   }
 
@@ -246,9 +267,13 @@ export class MapComponent {
 
     if (this.mode() === 'create') {
       this.form.update((f) => ({ ...f, x: gx, y: gy }));
+    } else if (this.mode() === 'draw') {
+      this.drawVertices.update((arr) => [...arr, { x: gx, y: gy, z: 0 }]);
     } else {
+      // view → создаём новую точку
       this.form.set({ ...this.emptyForm(), x: gx, y: gy });
       this.selectedId.set(null);
+      this.selectedPolylineId.set(null);
       this.mode.set('create');
     }
   }
@@ -257,8 +282,9 @@ export class MapComponent {
 
   onPointClick(p: Point, e: MouseEvent): void {
     e.stopPropagation();
-    if (this.mode() === 'create') return;
+    if (this.mode() === 'create' || this.mode() === 'draw') return;
     this.selectedId.set(p.id);
+    this.selectedPolylineId.set(null);
     this.mode.set('edit');
     this.form.set({
       number: p.number,
@@ -266,17 +292,58 @@ export class MapComponent {
       description: p.description ?? '',
       x: p.x,
       y: p.y,
+      z: p.z ?? 0,
     });
   }
 
-  // ---------- Форма ----------
+  // ---------- Клик по линии ----------
+
+  onPolylineClick(pl: Polyline, e: MouseEvent): void {
+    e.stopPropagation();
+    if (this.mode() === 'create' || this.mode() === 'draw') return;
+    this.selectedPolylineId.set(pl.id);
+    this.selectedId.set(null);
+    this.polyForm.set({
+      name: pl.name,
+      description: pl.description ?? '',
+      closed: pl.closed,
+      vertices: pl.vertices.map((v) => ({ ...v })),
+    });
+    this.mode.set('edit');
+  }
+
+  // ---------- Режим рисования линий ----------
+
+  startDrawLine(): void {
+    this.cancelForm();
+    this.drawVertices.set([]);
+    this.polyForm.set(this.emptyPolyForm());
+    this.mode.set('draw');
+  }
+
+  finishDrawLine(): void {
+    if (this.drawVertices().length < 2) {
+      this.actionError.set('Нужно минимум 2 вершины, чтобы создать линию');
+      return;
+    }
+    void this.savePolyline();
+  }
+
+  undoDrawVertex(): void {
+    this.drawVertices.update((arr) => arr.slice(0, -1));
+  }
 
   cancelForm(): void {
     this.form.set(this.emptyForm());
+    this.polyForm.set(this.emptyPolyForm());
+    this.drawVertices.set([]);
     this.selectedId.set(null);
+    this.selectedPolylineId.set(null);
     this.mode.set('view');
     this.actionError.set(null);
   }
+
+  // ---------- Сохранение точки / линии ----------
 
   async saveForm(): Promise<void> {
     if (this.saving()) return;
@@ -293,7 +360,35 @@ export class MapComponent {
       this.cancelForm();
       this.pointsResource.reload();
     } catch (err: unknown) {
-      this.actionError.set(this.errMessage(err, 'Ошибка сохранения'));
+      this.actionError.set(this.errMessage(err, 'Ошибка сохранения точки'));
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  async savePolyline(): Promise<void> {
+    if (this.saving()) return;
+    this.saving.set(true);
+    this.actionError.set(null);
+
+    try {
+      if (this.mode() === 'draw') {
+        const req: PolylineRequest = {
+          ...this.polyForm(),
+          vertices: this.drawVertices(),
+        };
+        if (!req.name.trim()) {
+          this.actionError.set('Укажите название линии');
+          return;
+        }
+        await this.polyApi.create(req);
+      } else if (this.selectedPolylineId() !== null) {
+        await this.polyApi.update(this.selectedPolylineId()!, this.polyForm());
+      }
+      this.cancelForm();
+      this.polylinesResource.reload();
+    } catch (err: unknown) {
+      this.actionError.set(this.errMessage(err, 'Ошибка сохранения линии'));
     } finally {
       this.saving.set(false);
     }
@@ -308,7 +403,20 @@ export class MapComponent {
       if (this.selectedId() === p.id) this.cancelForm();
       this.pointsResource.reload();
     } catch (err: unknown) {
-      this.actionError.set(this.errMessage(err, 'Ошибка удаления'));
+      this.actionError.set(this.errMessage(err, 'Ошибка удаления точки'));
+    }
+  }
+
+  async deletePolyline(pl: Polyline, e: Event): Promise<void> {
+    e.stopPropagation();
+    if (!confirm(`Удалить линию «${pl.name}»?`)) return;
+
+    try {
+      await this.polyApi.delete(pl.id);
+      if (this.selectedPolylineId() === pl.id) this.cancelForm();
+      this.polylinesResource.reload();
+    } catch (err: unknown) {
+      this.actionError.set(this.errMessage(err, 'Ошибка удаления линии'));
     }
   }
 
@@ -321,13 +429,22 @@ export class MapComponent {
 
   @HostListener('document:keydown.control.enter')
   onCtrlEnter(): void {
-    if (this.mode() !== 'view') void this.saveForm();
+    if (this.mode() === 'view') return;
+    if (this.mode() === 'draw') {
+      this.finishDrawLine();
+    } else {
+      void this.saveForm();
+    }
   }
 
   // ---------- helpers ----------
 
   private emptyForm(): PointRequest {
-    return { number: '', name: '', description: '', x: 0, y: 0 };
+    return { number: '', name: '', description: '', x: 0, y: 0, z: 0 };
+  }
+
+  private emptyPolyForm(): PolylineRequest {
+    return { name: '', description: '', closed: false, vertices: [] };
   }
 
   private eventToViewBox(e: MouseEvent): DOMPoint | null {
@@ -343,7 +460,7 @@ export class MapComponent {
   private resourceError(): string | null {
     const e = this.pointsResource.error();
     if (!e) return null;
-    return e.message ?? 'Не удалось загрузить точки';
+    return e.message ?? 'Не удалось загрузить данные';
   }
 
   private errMessage(err: unknown, fallback: string): string {

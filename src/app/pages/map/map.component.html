@@ -7,11 +7,17 @@
       <div class="header-controls">
         <span class="size-indicator">{{ visibleBboxLabel() }}</span>
         <span class="size-indicator">zoom {{ zoom() | number:'1.2-2' }}</span>
-        <span class="size-indicator">шаг сетки: {{ gridStep() }}</span>
+        <span class="size-indicator">шаг: {{ gridStep() }}</span>
         <span class="size-indicator">точек: {{ points().length }}</span>
+        <span class="size-indicator">линий: {{ polylines().length }}</span>
         <button class="btn btn-secondary" (click)="zoomOut()" title="Уменьшить">−</button>
         <button class="btn btn-secondary" (click)="zoomIn()" title="Увеличить">+</button>
         <button class="btn btn-secondary" (click)="resetZoom()" title="Сбросить">⟲</button>
+        @if (mode() !== 'draw') {
+        <button class="btn" (click)="startDrawLine()" title="Начать рисовать линию">
+          ✎ Линия
+        </button>
+        }
       </div>
     </div>
 
@@ -38,12 +44,43 @@
         <!-- Оси -->
         <g class="axes">
           <line x1="0" [attr.y1]="geodeticToScreenY(0)"
-                [attr.x2]="viewBoxW()" [attr.y2]="geodeticToScreenY(0)"
-                class="axis-x" />
+                [attr.x2]="viewBoxW()" [attr.y2]="geodeticToScreenY(0)" class="axis-x" />
           <line [attr.x1]="geodeticToScreenX(0)" y1="0"
-                [attr.x2]="geodeticToScreenX(0)" [attr.y2]="viewBoxH()"
-                class="axis-y" />
+                [attr.x2]="geodeticToScreenX(0)" [attr.y2]="viewBoxH()" class="axis-y" />
         </g>
+
+        <!-- Линии -->
+        <g class="polylines">
+          @for (pl of polylines(); track pl.id) {
+          @if (pl.closed) {
+          <polygon class="polyline"
+                   [class.selected]="pl.id === selectedPolylineId()"
+                   [attr.points]="polylinePointsAttr(pl)"
+                   (click)="onPolylineClick(pl, $event)" />
+          } @else {
+          <polyline class="polyline"
+                    [class.selected]="pl.id === selectedPolylineId()"
+                    [attr.points]="polylinePointsAttr(pl)"
+                    (click)="onPolylineClick(pl, $event)" />
+          }
+          }
+        </g>
+
+        <!-- Линия в процессе рисования -->
+        @if (mode() === 'draw' && drawVertices().length > 0) {
+        <g class="draw-polyline">
+          <polyline class="polyline draft"
+                    [attr.points]="drawVertices()
+                        .map(v => geodeticToScreenX(v.x) + ',' + geodeticToScreenY(v.y))
+                        .join(' ')" />
+          @for (v of drawVertices(); track $index) {
+          <circle class="draw-vertex"
+                  [attr.cx]="geodeticToScreenX(v.x)"
+                  [attr.cy]="geodeticToScreenY(v.y)"
+                  r="5" />
+          }
+        </g>
+        }
 
         <!-- Точки -->
         <g class="points">
@@ -59,6 +96,7 @@
                   [attr.x]="geodeticToScreenX(p.x) + 10"
                   [attr.y]="geodeticToScreenY(p.y) - 10">
               №{{ p.number }} {{ p.name }}
+              @if (p.z) { · z={{ p.z }} }
             </text>
           </g>
           }
@@ -69,8 +107,7 @@
         <g class="pending-point">
           <circle class="marker pending"
                   [attr.cx]="geodeticToScreenX(form().x)"
-                  [attr.cy]="geodeticToScreenY(form().y)"
-                  r="8" />
+                  [attr.cy]="geodeticToScreenY(form().y)" r="8" />
           <line class="crosshair"
                 [attr.x1]="geodeticToScreenX(form().x) - 14"
                 [attr.y1]="geodeticToScreenY(form().y)"
@@ -99,11 +136,24 @@
       <h2>
         @switch (mode()) {
         @case ('create') { Новая точка }
-        @case ('edit') { Точка №{{ form().number }} }
-        @default { Точки в области }
+        @case ('edit') {
+        @if (selectedPolyline()) {
+        Линия «{{ polyForm().name }}»
+        } @else {
+        Точка №{{ form().number }}
+        }
+        }
+        @case ('draw') { Новая линия — вершин: {{ drawVertices().length }} }
+        @default { Данные в области }
         }
       </h2>
       <div class="header-controls">
+        @if (mode() === 'draw') {
+        <button class="btn" (click)="undoDrawVertex()"
+                [disabled]="drawVertices().length === 0">↶ Вершина</button>
+        <button class="btn" (click)="finishDrawLine()"
+                [disabled]="drawVertices().length < 2">✓ Завершить</button>
+        }
         @if (mode() !== 'view') {
         <button class="btn btn-secondary" (click)="cancelForm()">Отмена</button>
         }
@@ -116,8 +166,8 @@
     </div>
     }
 
-    <!-- Форма -->
-    @if (mode() !== 'view') {
+    <!-- ===== Форма точки ===== -->
+    @if (mode() === 'create' || (mode() === 'edit' && !selectedPolyline())) {
     <div class="form-body">
       <div class="form-grid">
         <label class="form-field">
@@ -148,6 +198,13 @@
                  (ngModelChange)="form.update(f => ({...f, y: +$event}))"
                  step="0.01" />
         </label>
+        <label class="form-field">
+          <span>Z (высота)</span>
+          <input type="number"
+                 [ngModel]="form().z"
+                 (ngModelChange)="form.update(f => ({...f, z: +$event}))"
+                 step="0.01" />
+        </label>
         <label class="form-field form-field-full">
           <span>Описание</span>
           <textarea rows="2"
@@ -169,19 +226,102 @@
     </div>
     }
 
-    <!-- Список -->
+    <!-- ===== Форма линии (редактирование) ===== -->
+    @if (mode() === 'edit' && selectedPolyline()) {
+    <div class="form-body">
+      <div class="form-grid">
+        <label class="form-field">
+          <span>Название *</span>
+          <input type="text"
+                 [ngModel]="polyForm().name"
+                 (ngModelChange)="polyForm.update(f => ({...f, name: $event}))"
+                 maxlength="255" placeholder="Граница участка" />
+        </label>
+        <label class="form-field">
+          <span>Замкнутая</span>
+          <input type="checkbox"
+                 [ngModel]="polyForm().closed"
+                 (ngModelChange)="polyForm.update(f => ({...f, closed: $event}))" />
+        </label>
+        <label class="form-field form-field-full">
+          <span>Описание</span>
+          <textarea rows="2"
+                    [ngModel]="polyForm().description"
+                    (ngModelChange)="polyForm.update(f => ({...f, description: $event}))"
+                    maxlength="2000" placeholder="Описание линии"></textarea>
+        </label>
+      </div>
+      <p class="hint">Вершин: {{ polyForm().vertices.length }}</p>
+      <div class="form-actions">
+        <button class="btn" (click)="savePolyline()"
+                [disabled]="saving() || !polyForm().name">
+          Сохранить
+        </button>
+        <button class="btn btn-secondary" (click)="cancelForm()">Отмена</button>
+        @if (selectedPolyline(); as sp) {
+        <button class="btn btn-danger" (click)="deletePolyline(sp, $event)">Удалить</button>
+        }
+      </div>
+    </div>
+    }
+
+    <!-- ===== Форма линии (рисование) ===== -->
+    @if (mode() === 'draw') {
+    <div class="form-body">
+      <div class="form-grid">
+        <label class="form-field">
+          <span>Название *</span>
+          <input type="text"
+                 [ngModel]="polyForm().name"
+                 (ngModelChange)="polyForm.update(f => ({...f, name: $event}))"
+                 maxlength="255" placeholder="Граница участка" />
+        </label>
+        <label class="form-field">
+          <span>Замкнутая</span>
+          <input type="checkbox"
+                 [ngModel]="polyForm().closed"
+                 (ngModelChange)="polyForm.update(f => ({...f, closed: $event}))" />
+        </label>
+        <label class="form-field form-field-full">
+          <span>Описание</span>
+          <textarea rows="2"
+                    [ngModel]="polyForm().description"
+                    (ngModelChange)="polyForm.update(f => ({...f, description: $event}))"
+                    maxlength="2000" placeholder="Описание линии"></textarea>
+        </label>
+      </div>
+      <p class="hint">
+        Кликайте по карте, чтобы добавить вершины. Минимум 2.
+        Ctrl+Enter или «Завершить» — сохранить.
+      </p>
+      <div class="form-actions">
+        <button class="btn" (click)="finishDrawLine()"
+                [disabled]="saving() || drawVertices().length < 2 || !polyForm().name">
+          Создать
+        </button>
+        <button class="btn btn-secondary" (click)="undoDrawVertex()"
+                [disabled]="drawVertices().length === 0">↶ Убрать вершину</button>
+        <button class="btn btn-secondary" (click)="cancelForm()">Отмена</button>
+      </div>
+    </div>
+    }
+
+    <!-- ===== Список (view) ===== -->
     @if (mode() === 'view') {
     <div class="point-list">
-      @if (points().length === 0) {
+      @if (points().length === 0 && polylines().length === 0) {
       <div class="state-message">
-        В видимой области точек нет.<br />
-        Кликните по карте, чтобы добавить новую.
+        В видимой области данных нет.<br />
+        Кликните по карте, чтобы добавить точку, или нажмите «✎ Линия».
       </div>
-      } @else {
+      }
+
+      @if (points().length > 0) {
+      <h4 class="list-title">Точки ({{ points().length }})</h4>
       <table class="points-table">
         <thead>
         <tr>
-          <th>№</th><th>Название</th><th>X</th><th>Y</th><th>Тайл</th><th></th>
+          <th>№</th><th>Название</th><th>X</th><th>Y</th><th>Z</th><th>Тайл</th><th></th>
         </tr>
         </thead>
         <tbody>
@@ -191,9 +331,33 @@
           <td>{{ p.name }}</td>
           <td class="mono">{{ p.x | number:'1.2-2' }}</td>
           <td class="mono">{{ p.y | number:'1.2-2' }}</td>
+          <td class="mono">{{ p.z | number:'1.2-2' }}</td>
           <td class="mono">({{ p.tileX }}, {{ p.tileY }})</td>
           <td>
             <button class="btn-icon" (click)="deletePoint(p, $event)" title="Удалить">✕</button>
+          </td>
+        </tr>
+        }
+        </tbody>
+      </table>
+      }
+
+      @if (polylines().length > 0) {
+      <h4 class="list-title">Линии ({{ polylines().length }})</h4>
+      <table class="points-table">
+        <thead>
+        <tr>
+          <th>Название</th><th>Вершин</th><th>Замкнутая</th><th></th>
+        </tr>
+        </thead>
+        <tbody>
+        @for (pl of polylines(); track pl.id) {
+        <tr class="row-clickable" (click)="onPolylineClick(pl, $event)">
+          <td>{{ pl.name }}</td>
+          <td class="mono">{{ pl.vertices.length }}</td>
+          <td>{{ pl.closed ? 'да' : 'нет' }}</td>
+          <td>
+            <button class="btn-icon" (click)="deletePolyline(pl, $event)" title="Удалить">✕</button>
           </td>
         </tr>
         }

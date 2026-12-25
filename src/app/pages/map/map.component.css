@@ -377,3 +377,57 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ============================================================
+   Линии (polylines)
+   ============================================================ */
+.polyline {
+  fill: none;
+  stroke: #38a169;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  cursor: pointer;
+  transition: stroke 0.15s ease;
+}
+
+.polyline:hover {
+  stroke: #2f855a;
+}
+
+.polyline.selected {
+  stroke: #f56565;
+  stroke-width: 3;
+  filter: drop-shadow(0 0 4px rgba(245, 101, 101, 0.6));
+}
+
+.polyline.draft {
+  stroke: #c05621;
+  stroke-dasharray: 6 4;
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+.draw-vertex {
+  fill: #fbd38d;
+  stroke: #c05621;
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+.list-title {
+  margin: 12px 20px 6px 20px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #4a5568;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.hint {
+  margin: 0;
+  padding: 4px 20px;
+  font-size: 12px;
+  color: #718096;
+  font-style: italic;
+}
