@@ -490,3 +490,42 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ============================================================
+   Поле масштаба (1:N)
+   ============================================================ */
+.scale-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  background: #edf2f7;
+  border-radius: 20px;
+  font-size: 12px;
+  color: #718096;
+  font-family: 'SF Mono', Monaco, 'Cascadia Mono', monospace;
+}
+
+.scale-field > span {
+  user-select: none;
+  white-space: nowrap;
+}
+
+.scale-input {
+  width: 78px;
+  padding: 2px 6px;
+  border: 1px solid #cbd5e0;
+  border-radius: 4px;
+  font-size: 12px;
+  font-family: inherit;
+  background: white;
+  color: #2d3748;
+  text-align: right;
+  outline: none;
+  transition: border-color 0.2s ease;
+}
+
+.scale-input:focus {
+  border-color: #4d96ff;
+  box-shadow: 0 0 0 2px rgba(77, 150, 255, 0.15);
+}

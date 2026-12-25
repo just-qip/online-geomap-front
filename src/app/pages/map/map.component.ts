@@ -39,7 +39,13 @@ export class MapComponent {
 
   /** Минимальный и максимальный зум. */
   private readonly MIN_ZOOM = 1e-7;
-  private readonly MAX_ZOOM = 50;
+  private readonly MAX_ZOOM = 1e9;
+
+  /**
+   * Пикселей на метр при масштабе 1:1 (96 DPI — стандарт CSS-пикселей).
+   * Формула: 96 px/дюйм / 25.4 мм/дюйм * 1000 мм/м = 3779.527 px.
+   */
+  private readonly PX_PER_M_AT_1_1 = (96 / 25.4) * 1000;
 
   /** Дефолтный цвет линии, если стиль не задан. */
   private readonly DEFAULT_STROKE = '#38a169';
@@ -181,13 +187,64 @@ export class MapComponent {
       .join(' ');
   });
 
+  // ---------- Масштаб ----------
+
+  /**
+   * Текущий масштаб в знаменателе 1:N (например, 1000 = 1:1000).
+   * Предполагается, что 1 единица в мировых координатах = 1 метр.
+   */
+  readonly currentScale = computed(() => {
+    const z = this.zoom();
+    if (!Number.isFinite(z) || z <= 0) return 0;
+    const s = this.PX_PER_M_AT_1_1 / z;
+    if (s < 10) return +s.toFixed(3);
+    return Math.round(s);
+  });
+
+  /**
+   * Установить масштаб карты 1:N.
+   *
+   * <p>Если пользователь ещё не двигал карту — центрируется на данных
+   * (чтобы после ввода масштаба они не оказались за экраном).
+   */
+  applyScale(scaleN: number): void {
+    if (!Number.isFinite(scaleN) || scaleN <= 0) return;
+
+    const newZoom = this.PX_PER_M_AT_1_1 / scaleN;
+    this.zoom.set(Math.max(this.MIN_ZOOM, Math.min(this.MAX_ZOOM, newZoom)));
+
+    if (!this.userInteracted()) {
+      const bounds = this.computeDataBounds();
+      if (bounds) {
+        this.centerX.set((bounds.minX + bounds.maxX) / 2);
+        this.centerY.set((bounds.minY + bounds.maxY) / 2);
+      }
+    }
+
+    this.userInteracted.set(true);
+  }
+
+  /**
+   * Обработчик изменения поля масштаба.
+   */
+  onScaleChange(e: Event): void {
+    const input = e.target as HTMLInputElement;
+    const v = Number(input.value);
+    if (Number.isFinite(v) && v > 0) {
+      this.applyScale(v);
+    }
+    // Синхронизируем отображаемое значение с актуальным масштабом
+    // (особенно важно для невалидного ввода).
+    input.value = String(this.currentScale());
+  }
+
   // ---------- Адаптивная сетка ----------
   private readonly gridStep = computed<number>(() => {
     const targetPx = 100;
     const rawWorld = targetPx / this.zoom();
     const steps = [
-      1, 5, 10, 50, 100, 500, 1000, 5000, 10_000, 50_000, 100_000, 500_000, 1_000_000, 5_000_000,
-      10_000_000, 50_000_000, 100_000_000,
+      1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 0.1, 1, 5, 10, 50, 100, 500, 1000, 5000, 10_000, 50_000,
+      100_000, 500_000, 1_000_000, 5_000_000, 10_000_000, 50_000_000, 100_000_000,
     ];
     for (const s of steps) if (s >= rawWorld) return s;
     return steps[steps.length - 1];
@@ -256,7 +313,7 @@ export class MapComponent {
         bounds.maxY <= b.maxY;
 
       if (!allVisible) {
-        this.zoomToFit();
+        this.fitToBounds();
       }
     });
 
@@ -412,15 +469,12 @@ export class MapComponent {
     return hasData ? { minX, maxX, minY, maxY } : null;
   }
 
-  /**
-   * Вписать все данные в видимую область с 10% отступом.
-   */
-  zoomToFit(): void {
+  private fitToBounds(): void {
     const bounds = this.computeDataBounds();
     if (!bounds) return;
 
-    const w = Math.max(bounds.maxX - bounds.minX, 1e-6);
-    const h = Math.max(bounds.maxY - bounds.minY, 1e-6);
+    const w = Math.max(bounds.maxX - bounds.minX, 1e-9);
+    const h = Math.max(bounds.maxY - bounds.minY, 1e-9);
     const padding = 1.1;
 
     const zoomX = this.viewBoxW() / (w * padding);
@@ -430,6 +484,10 @@ export class MapComponent {
     this.centerX.set((bounds.minX + bounds.maxX) / 2);
     this.centerY.set((bounds.minY + bounds.maxY) / 2);
     this.zoom.set(newZoom);
+  }
+
+  zoomToFit(): void {
+    this.fitToBounds();
     this.userInteracted.set(true);
   }
 
@@ -529,7 +587,7 @@ export class MapComponent {
 
     const newZoom = Math.max(
       this.MIN_ZOOM,
-      Math.min(this.MAX_ZOOM, this.zoom() * (e.deltaY < 0 ? 1.15 : 1 / 1.15)),
+      Math.min(this.MAX_ZOOM, this.zoom() * (e.deltaY < 0 ? 1.2 : 1 / 1.2)),
     );
     this.zoom.set(newZoom);
     this.userInteracted.set(true);
