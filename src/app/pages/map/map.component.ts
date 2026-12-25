@@ -33,6 +33,9 @@ type Mode = 'view' | 'create' | 'edit' | 'draw';
   styleUrl: './map.component.css',
 })
 export class MapComponent {
+  /** Радиус прилипания к существующей точке в экранных пикселях. */
+  readonly SNAP_RADIUS_PX = 15;
+
   private readonly api = inject(PointApiService);
   private readonly polyApi = inject(PolylineApiService);
   private readonly destroyRef = inject(DestroyRef);
@@ -56,6 +59,13 @@ export class MapComponent {
   readonly form = signal<PointRequest>(this.emptyForm());
   readonly polyForm = signal<PolylineRequest>(this.emptyPolyForm());
   readonly drawVertices = signal<Vertex[]>([]);
+
+  /** Точка под курсором в геодезических координатах (для preview линии). */
+  readonly cursorGeo = signal<Vertex | null>(null);
+
+  /** Существующая точка, к которой сейчас примагничен курсор. */
+  readonly snapPoint = signal<Point | null>(null);
+
   readonly saving = signal(false);
   readonly actionError = signal<string | null>(null);
 
@@ -99,6 +109,17 @@ export class MapComponent {
   readonly selectedPolyline = computed<Polyline | null>(() => {
     const id = this.selectedPolylineId();
     return id === null ? null : (this.polylines().find((l) => l.id === id) ?? null);
+  });
+
+  /** Атрибут points для SVG-превью линии: нарисованные вершины + курсор/снап. */
+  readonly draftPointsAttr = computed(() => {
+    const verts = this.drawVertices();
+    const preview = this.cursorGeo();
+    const list = preview ? [...verts, preview] : verts;
+    if (list.length === 0) return '';
+    return list
+      .map((v) => `${this.geodeticToScreenX(v.x)},${this.geodeticToScreenY(v.y)}`)
+      .join(' ');
   });
 
   // ---------- Адаптивная сетка ----------
@@ -195,6 +216,77 @@ export class MapComponent {
       .join(' ');
   }
 
+  /** Ищет ближайшую существующую точку в пределах радиуса прилипания. */
+  private findSnapPoint(sx: number, sy: number): Point | null {
+    let best: Point | null = null;
+    let bestDist = this.SNAP_RADIUS_PX;
+
+    for (const p of this.points()) {
+      const px = this.geodeticToScreenX(p.x);
+      const py = this.geodeticToScreenY(p.y);
+      const dist = Math.hypot(px - sx, py - sy);
+      if (dist <= bestDist) {
+        bestDist = dist;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  /** Обновляет позицию курсора и точку прилипания для режима рисования. */
+  private updateDrawCursor(e: MouseEvent): void {
+    if (this.mode() !== 'draw' || this.dragging) {
+      this.cursorGeo.set(null);
+      this.snapPoint.set(null);
+      return;
+    }
+
+    const svgPt = this.eventToViewBox(e);
+    if (!svgPt) {
+      this.cursorGeo.set(null);
+      this.snapPoint.set(null);
+      return;
+    }
+
+    const inside =
+      svgPt.x >= 0 && svgPt.x <= this.viewBoxW() && svgPt.y >= 0 && svgPt.y <= this.viewBoxH();
+
+    if (!inside) {
+      this.cursorGeo.set(null);
+      this.snapPoint.set(null);
+      return;
+    }
+
+    const snap = this.findSnapPoint(svgPt.x, svgPt.y);
+    if (snap) {
+      this.snapPoint.set(snap);
+      this.cursorGeo.set({ x: snap.x, y: snap.y, z: snap.z ?? 0 });
+      return;
+    }
+
+    this.snapPoint.set(null);
+    this.cursorGeo.set({
+      x: +this.screenToGeodeticX(svgPt.x).toFixed(2),
+      y: +this.screenToGeodeticY(svgPt.y).toFixed(2),
+      z: 0,
+    });
+  }
+
+  /** Добавляет вершину в черновик линии без дублирования подряд идущих. */
+  private addDrawVertex(v: Vertex): void {
+    const existing = this.drawVertices();
+    const last = existing[existing.length - 1];
+    if (last && this.sameVertex(last, v)) {
+      return;
+    }
+    this.drawVertices.set([...existing, v]);
+  }
+
+  private sameVertex(a: Vertex, b: Vertex): boolean {
+    const eps = 1e-6;
+    return Math.abs(a.x - b.x) < eps && Math.abs(a.y - b.y) < eps && Math.abs(a.z - b.z) < eps;
+  }
+
   // ---------- Zoom / pan ----------
 
   onWheel(e: WheelEvent): void {
@@ -210,20 +302,29 @@ export class MapComponent {
 
     this.centerX.set(gxBefore - (svgPt.x - this.viewBoxW() / 2) / newZoom);
     this.centerY.set(gyBefore + (svgPt.y - this.viewBoxH() / 2) / newZoom);
+
+    // После изменения масштаба пересчитываем прилипание под курсором
+    this.updateDrawCursor(e);
   }
 
   zoomIn(): void {
     this.zoom.update((z) => Math.min(50, z * 1.5));
+    this.cursorGeo.set(null);
+    this.snapPoint.set(null);
   }
 
   zoomOut(): void {
     this.zoom.update((z) => Math.max(0.05, z / 1.5));
+    this.cursorGeo.set(null);
+    this.snapPoint.set(null);
   }
 
   resetZoom(): void {
     this.zoom.set(1);
     this.centerX.set(350);
     this.centerY.set(300);
+    this.cursorGeo.set(null);
+    this.snapPoint.set(null);
   }
 
   onMouseDown(e: MouseEvent): void {
@@ -238,21 +339,32 @@ export class MapComponent {
 
   @HostListener('window:mousemove', ['$event'])
   onMouseMove(e: MouseEvent): void {
-    if (!this.dragging) return;
-    const dx = e.clientX - this.dragStartX;
-    const dy = e.clientY - this.dragStartY;
+    if (this.dragging) {
+      const dx = e.clientX - this.dragStartX;
+      const dy = e.clientY - this.dragStartY;
 
-    if (Math.abs(dx) > this.dragThreshold || Math.abs(dy) > this.dragThreshold) {
-      this.wasDrag = true;
+      if (Math.abs(dx) > this.dragThreshold || Math.abs(dy) > this.dragThreshold) {
+        this.wasDrag = true;
+      }
+
+      this.centerX.set(this.dragStartCenterX - dx / this.zoom());
+      this.centerY.set(this.dragStartCenterY + dy / this.zoom());
+      this.cursorGeo.set(null);
+      this.snapPoint.set(null);
+      return;
     }
 
-    this.centerX.set(this.dragStartCenterX - dx / this.zoom());
-    this.centerY.set(this.dragStartCenterY + dy / this.zoom());
+    this.updateDrawCursor(e);
   }
 
   @HostListener('window:mouseup')
   onMouseUp(): void {
     this.dragging = false;
+  }
+
+  onMapMouseLeave(): void {
+    this.cursorGeo.set(null);
+    this.snapPoint.set(null);
   }
 
   // ---------- Клик по карте ----------
@@ -276,8 +388,14 @@ export class MapComponent {
       // Уже в форме новой точки — просто обновляем координаты
       this.form.update((f) => ({ ...f, x: gx, y: gy }));
     } else if (this.mode() === 'draw') {
-      // Рисование линии — добавляем вершину
-      this.drawVertices.update((arr) => [...arr, { x: gx, y: gy, z: 0 }]);
+      // Рисование линии: приоритет — прилипание к существующей точке
+      const snap = this.findSnapPoint(svgPt.x, svgPt.y);
+      if (snap) {
+        this.addDrawVertex({ x: snap.x, y: snap.y, z: snap.z ?? 0 });
+      } else {
+        this.addDrawVertex({ x: gx, y: gy, z: 0 });
+      }
+      this.updateDrawCursor(e);
     } else {
       // view → создаём новую точку
       this.form.set({ ...this.emptyForm(), x: gx, y: gy });
@@ -290,8 +408,8 @@ export class MapComponent {
   // ---------- Клик по точке ----------
 
   onPointClick(p: Point, e: MouseEvent): void {
-    // В draw-режиме НЕ перехватываем событие — оно должно дойти до onMapClick
-    // и добавить вершину в эту точку.
+    // В draw-режиме клик по точке пробрасываем в onMapClick,
+    // где сработает snap и добавится вершина с точными (x, y, z).
     if (this.mode() === 'draw') return;
 
     // После панорамирования клик по точке не считается выбором
@@ -366,6 +484,8 @@ export class MapComponent {
     this.form.set(this.emptyForm());
     this.polyForm.set(this.emptyPolyForm());
     this.drawVertices.set([]);
+    this.cursorGeo.set(null);
+    this.snapPoint.set(null);
     this.selectedId.set(null);
     this.selectedPolylineId.set(null);
     this.mode.set('view');
@@ -402,7 +522,6 @@ export class MapComponent {
   async savePolyline(): Promise<void> {
     if (this.saving()) return;
 
-    // Проверяем имя до set(saving) — чтобы не залипало
     if (!this.polyForm().name?.trim()) {
       this.actionError.set('Укажите название линии');
       return;

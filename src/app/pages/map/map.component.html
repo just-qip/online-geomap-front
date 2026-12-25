@@ -21,7 +21,7 @@
       </div>
     </div>
 
-    <div class="map-container" #mapContainer>
+    <div class="map-container" #mapContainer (mouseleave)="onMapMouseLeave()">
       <svg #svg
            class="map-svg"
            [attr.viewBox]="'0 0 ' + viewBoxW() + ' ' + viewBoxH()"
@@ -66,18 +66,24 @@
           }
         </g>
 
-        <!-- Линия в процессе рисования -->
-        @if (mode() === 'draw' && drawVertices().length > 0) {
+        <!-- Линия в процессе рисования + preview до курсора -->
+        @if (mode() === 'draw' && (drawVertices().length > 0 || cursorGeo())) {
         <g class="draw-polyline">
+          @if (draftPointsAttr()) {
           <polyline class="polyline draft"
-                    [attr.points]="drawVertices()
-                        .map(v => geodeticToScreenX(v.x) + ',' + geodeticToScreenY(v.y))
-                        .join(' ')" />
+                    [attr.points]="draftPointsAttr()" />
+          }
           @for (v of drawVertices(); track $index) {
           <circle class="draw-vertex"
                   [attr.cx]="geodeticToScreenX(v.x)"
                   [attr.cy]="geodeticToScreenY(v.y)"
                   r="5" />
+          }
+          @if (!snapPoint() && cursorGeo(); as c) {
+          <circle class="cursor-point"
+                  [attr.cx]="geodeticToScreenX(c.x)"
+                  [attr.cy]="geodeticToScreenY(c.y)"
+                  r="4" />
           }
         </g>
         }
@@ -99,6 +105,14 @@
               @if (p.z) { · z={{ p.z }} }
             </text>
           </g>
+          }
+
+          <!-- Кольцо прилипания к существующей точке -->
+          @if (snapPoint(); as sp) {
+          <circle class="snap-ring"
+                  [attr.cx]="geodeticToScreenX(sp.x)"
+                  [attr.cy]="geodeticToScreenY(sp.y)"
+                  r="14" />
           }
         </g>
 
@@ -292,6 +306,8 @@
       </div>
       <p class="hint">
         Кликайте по карте, чтобы добавить вершины. Минимум 2.
+        В радиусе {{ SNAP_RADIUS_PX }}px курсор прилипает к существующим точкам
+        и берёт их точные X, Y, Z.
         Ctrl+Enter или «Завершить» — сохранить.
       </p>
       <div class="form-actions">

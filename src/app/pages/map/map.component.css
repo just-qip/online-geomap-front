@@ -443,3 +443,24 @@
     grid-template-columns: 1fr;
   }
 }
+
+.cursor-point {
+  fill: #c05621;
+  stroke: white;
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+
+.snap-ring {
+  fill: none;
+  stroke: #38a169;
+  stroke-width: 2.5;
+  stroke-dasharray: 4 3;
+  pointer-events: none;
+  animation: snap-pulse 1s ease-in-out infinite;
+}
+
+@keyframes snap-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
