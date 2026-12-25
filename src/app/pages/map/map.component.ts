@@ -43,7 +43,6 @@ export class MapComponent {
 
   /**
    * Пикселей на метр при масштабе 1:1 (96 DPI — стандарт CSS-пикселей).
-   * Формула: 96 px/дюйм / 25.4 мм/дюйм * 1000 мм/м = 3779.527 px.
    */
   private readonly PX_PER_M_AT_1_1 = (96 / 25.4) * 1000;
 
@@ -189,10 +188,6 @@ export class MapComponent {
 
   // ---------- Масштаб ----------
 
-  /**
-   * Текущий масштаб в знаменателе 1:N (например, 1000 = 1:1000).
-   * Предполагается, что 1 единица в мировых координатах = 1 метр.
-   */
   readonly currentScale = computed(() => {
     const z = this.zoom();
     if (!Number.isFinite(z) || z <= 0) return 0;
@@ -201,12 +196,6 @@ export class MapComponent {
     return Math.round(s);
   });
 
-  /**
-   * Установить масштаб карты 1:N.
-   *
-   * <p>Если пользователь ещё не двигал карту — центрируется на данных
-   * (чтобы после ввода масштаба они не оказались за экраном).
-   */
   applyScale(scaleN: number): void {
     if (!Number.isFinite(scaleN) || scaleN <= 0) return;
 
@@ -224,17 +213,12 @@ export class MapComponent {
     this.userInteracted.set(true);
   }
 
-  /**
-   * Обработчик изменения поля масштаба.
-   */
   onScaleChange(e: Event): void {
     const input = e.target as HTMLInputElement;
     const v = Number(input.value);
     if (Number.isFinite(v) && v > 0) {
       this.applyScale(v);
     }
-    // Синхронизируем отображаемое значение с актуальным масштабом
-    // (особенно важно для невалидного ввода).
     input.value = String(this.currentScale());
   }
 
@@ -286,15 +270,12 @@ export class MapComponent {
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
-    // Debounce для bbox
     effect(() => {
       const b = this.currentBbox();
       if (this.debounceTimer) clearTimeout(this.debounceTimer);
       this.debounceTimer = setTimeout(() => this.debouncedBbox.set(b), 200);
     });
 
-    // Авто-вписывание: если данные не полностью помещаются во viewport
-    // и пользователь ещё не взаимодействовал — вписываем.
     effect(() => {
       const poly = this.polylines();
       const pts = this.points();
@@ -317,7 +298,6 @@ export class MapComponent {
       }
     });
 
-    // ResizeObserver: viewBox = реальные пиксели контейнера
     afterNextRender(() => {
       const el = this.mapContainerRef.nativeElement;
       const ro = new ResizeObserver((entries) => {

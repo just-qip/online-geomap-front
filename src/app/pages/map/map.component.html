@@ -1,56 +1,59 @@
 <div class="editor-panel">
 
   <!-- ============ КАРТА ============ -->
-  <div class="section-header">
-    <h2>Карта</h2>
-    <div class="header-controls">
-      <span class="size-indicator">{{ visibleBboxLabel() }}</span>
-      <span class="size-indicator">zoom {{ zoom() | number:'1.2-2' }}</span>
+  <div class="editor-section map-section">
+    <div class="section-header">
+      <h2>Карта</h2>
+      <div class="header-controls">
+        <span class="size-indicator">{{ visibleBboxLabel() }}</span>
+        <span class="size-indicator">zoom {{ zoom() | number:'1.2-2' }}</span>
 
-      <!-- Поле ввода масштаба 1:N -->
-      <label class="scale-field"
-             title="Масштаб карты 1:N. Введите N (например, 1000 = 1:1000) и нажмите Enter">
-        <span>1 :</span>
-        <input
-          type="number"
-          class="scale-input"
-          [value]="currentScale()"
-          (change)="onScaleChange($event)"
-          (keydown.enter)="onScaleChange($event)"
-          min="1"
-          step="100"
-          list="scale-presets" />
-      </label>
-      <datalist id="scale-presets">
-        <option value="100"></option>
-        <option value="200"></option>
-        <option value="500"></option>
-        <option value="1000"></option>
-        <option value="2000"></option>
-        <option value="5000"></option>
-        <option value="10000"></option>
-        <option value="25000"></option>
-        <option value="50000"></option>
-        <option value="100000"></option>
-        <option value="200000"></option>
-        <option value="500000"></option>
-        <option value="1000000"></option>
-      </datalist>
+        <!-- Поле ввода масштаба 1:N -->
+        <label class="scale-field"
+               title="Масштаб карты 1:N. Введите N (например, 1000 = 1:1000) и нажмите Enter">
+          <span>1 :</span>
+          <input
+            type="number"
+            class="scale-input"
+            [value]="currentScale()"
+            (change)="onScaleChange($event)"
+            (keydown.enter)="onScaleChange($event)"
+            min="1"
+            step="100"
+            list="scale-presets" />
+        </label>
+        <datalist id="scale-presets">
+          <option value="100"></option>
+          <option value="200"></option>
+          <option value="500"></option>
+          <option value="1000"></option>
+          <option value="2000"></option>
+          <option value="5000"></option>
+          <option value="10000"></option>
+          <option value="25000"></option>
+          <option value="50000"></option>
+          <option value="100000"></option>
+          <option value="200000"></option>
+          <option value="500000"></option>
+          <option value="1000000"></option>
+        </datalist>
 
-      <span class="size-indicator">шаг: {{ gridStep() }}</span>
-      <span class="size-indicator">точек: {{ points().length }}</span>
-      <span class="size-indicator">линий: {{ polylines().length }}</span>
-      <button class="btn btn-secondary" (click)="zoomOut()" title="Уменьшить">−</button>
-      <button class="btn btn-secondary" (click)="zoomIn()" title="Увеличить">+</button>
-      <button class="btn btn-secondary" (click)="resetZoom()" title="Сбросить">⟲</button>
-      <button class="btn btn-secondary" (click)="zoomToFit()" title="Вписать всё в экран">⤢ Вписать</button>
-      @if (mode() !== 'draw') {
-      <button class="btn" (click)="startDrawLine()" title="Начать рисовать линию">
-        ✎ Линия
-      </button>
-      }
+        <span class="size-indicator">шаг: {{ gridStep() }}</span>
+        <span class="size-indicator">точек: {{ points().length }}</span>
+        <span class="size-indicator">линий: {{ polylines().length }}</span>
+
+        <button class="btn btn-secondary" (click)="zoomOut()" title="Уменьшить">−</button>
+        <button class="btn btn-secondary" (click)="zoomIn()" title="Увеличить">+</button>
+        <button class="btn btn-secondary" (click)="resetZoom()" title="Сбросить">⟲</button>
+        <button class="btn btn-secondary" (click)="zoomToFit()" title="Вписать всё в экран">⤢ Вписать</button>
+
+        @if (mode() !== 'draw') {
+        <button class="btn" (click)="startDrawLine()" title="Начать рисовать линию">
+          ✎ Линия
+        </button>
+        }
+      </div>
     </div>
-  </div>
 
     <div class="map-container" #mapContainer (mouseleave)="onMapMouseLeave()">
       <svg #svg

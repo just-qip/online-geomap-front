@@ -1,5 +1,4 @@
 import { Component, inject, signal } from '@angular/core';
-import { DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 import { CadApiService } from '../../core/api/cad-api.service';
@@ -7,7 +6,7 @@ import { DxfImportResult } from '../../core/models';
 
 @Component({
   selector: 'app-dxf-import',
-  imports: [DecimalPipe, FormsModule, RouterModule],
+  imports: [FormsModule, RouterModule],
   templateUrl: './dxf-import.component.html',
   styleUrl: './dxf-import.component.css',
 })
