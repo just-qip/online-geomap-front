@@ -318,7 +318,6 @@ export class MapComponent {
       const hex = grey.toString(16).padStart(2, '0');
       return `#${hex}${hex}${hex}`;
     }
-    // 10..249: 24 группы по 10 оттенков
     const idx = aci - 10;
     const hue = Math.floor(idx / 10) * 15;
     const shade = idx % 10;
@@ -434,16 +433,46 @@ export class MapComponent {
     });
   }
 
+  /**
+   * Добавляет вершину в черновик линии.
+   * - отбрасывает повтор подряд идущих вершин;
+   * - если кликнули в первую вершину (при >= 3 уже поставленных),
+   *   не добавляет дубликат, а автоматически ставит closed=true.
+   */
   private addDrawVertex(v: Vertex): void {
     const existing = this.drawVertices();
     const last = existing[existing.length - 1];
+
+    // Повторный клик в ту же точку подряд — игнорируем
     if (last && this.sameVertex(last, v)) return;
+
+    // Клик в стартовую вершину при наличии >= 3 вершин — замыкаем контур
+    if (existing.length >= 3 && this.sameVertex(existing[0], v)) {
+      this.polyForm.update((f) => ({ ...f, closed: true }));
+      return;
+    }
+
     this.drawVertices.set([...existing, v]);
   }
 
   private sameVertex(a: Vertex, b: Vertex): boolean {
     const eps = 1e-6;
     return Math.abs(a.x - b.x) < eps && Math.abs(a.y - b.y) < eps && Math.abs(a.z - b.z) < eps;
+  }
+
+  /**
+   * Нормализация вершин перед сохранением.
+   * Для замкнутого контура убирает последнюю вершину, если она
+   * совпадает с первой (иначе в DXF получится вырожденная сторона).
+   */
+  private normalizeVertices(vertices: Vertex[], closed: boolean): Vertex[] {
+    if (!closed || vertices.length < 2) return vertices;
+    const first = vertices[0];
+    const last = vertices[vertices.length - 1];
+    if (this.sameVertex(first, last)) {
+      return vertices.slice(0, -1);
+    }
+    return vertices;
   }
 
   // ---------- Zoom / pan ----------
@@ -638,7 +667,6 @@ export class MapComponent {
   updateStyleColor(hex: string): void {
     this.polyForm.update((f) => ({
       ...f,
-      // При выборе цвета из picker — задаём trueColor, сбрасываем aciColor
       style: { ...(f.style ?? this.defaultLineStyle()), trueColor: hex, aciColor: null },
     }));
   }
@@ -702,13 +730,22 @@ export class MapComponent {
 
     try {
       if (this.mode() === 'draw') {
+        const closed = Boolean(this.polyForm().closed);
+        const vertices = this.normalizeVertices(this.drawVertices(), closed);
         const req: PolylineRequest = {
           ...this.polyForm(),
-          vertices: this.drawVertices(),
+          closed,
+          vertices,
         };
         await this.polyApi.create(req);
       } else if (this.selectedPolylineId() !== null) {
-        await this.polyApi.update(this.selectedPolylineId()!, this.polyForm());
+        const closed = Boolean(this.polyForm().closed);
+        const vertices = this.normalizeVertices(this.polyForm().vertices, closed);
+        await this.polyApi.update(this.selectedPolylineId()!, {
+          ...this.polyForm(),
+          closed,
+          vertices,
+        });
       }
       this.cancelForm();
       this.polylinesResource.reload();
