@@ -1,18 +1,1 @@
-<div class="app-container">
-  <nav class="sidebar">
-    <h3>Геодезическая карта</h3>
-    <ul>
-      @for (item of nav; track item.path) {
-      <li [routerLink]="item.path"
-          routerLinkActive="active"
-          [routerLinkActiveOptions]="{ exact: item.path === '/' }">
-        {{ item.label }}
-      </li>
-      }
-    </ul>
-  </nav>
-
-  <main class="main-area">
-    <router-outlet />
-  </main>
-</div>
+<router-outlet />

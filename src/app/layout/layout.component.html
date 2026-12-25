@@ -1,0 +1,35 @@
+<div class="app-container">
+  <nav class="sidebar">
+    <div class="sidebar-sections">
+      <div class="sidebar-section">
+        <h3>Карта</h3>
+        <ul>
+          <li routerLink="/map" routerLinkActive="active">Просмотр</li>
+        </ul>
+      </div>
+
+      <div class="sidebar-section">
+        <h3>Данные</h3>
+        <ul>
+          <li routerLink="/dxf-import" routerLinkActive="active">Импорт DXF</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="sidebar-version-section">
+      <h3>Версия UI</h3>
+      <div class="sidebar-version" title="Версия приложения">
+        {{ version }}
+      </div>
+    </div>
+  </nav>
+
+  <div class="main-wrapper">
+    <header class="top-bar">
+      <span class="top-title">Геодезическая карта</span>
+    </header>
+    <main class="main-area">
+      <router-outlet></router-outlet>
+    </main>
+  </div>
+</div>

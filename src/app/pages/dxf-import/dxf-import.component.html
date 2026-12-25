@@ -1,0 +1,102 @@
+<div class="import-page">
+
+  <div class="import-card">
+    <div class="card-header">
+      <h2>Импорт DXF</h2>
+      <p class="hint">
+        Загрузите DXF-файл из AutoCAD/LibreCAD — точки и полилинии
+        будут добавлены на геодезическую карту.
+      </p>
+    </div>
+
+    <!-- Drop-зона -->
+    <div class="drop-zone"
+         [class.drop-active]="dragOver()"
+         (dragover)="onDragOver($event)"
+         (dragleave)="onDragLeave()"
+         (drop)="onDrop($event)">
+
+      @if (!selectedFile() && !uploading()) {
+      <div class="drop-icon">⬆</div>
+      <div class="drop-text">
+        Перетащите файл <b>.dxf</b> сюда
+      </div>
+      <div class="drop-sub">
+        или
+      </div>
+      <label class="btn btn-outline">
+        Выбрать файл
+        <input type="file" accept=".dxf" (change)="onFileSelected($event)" hidden />
+      </label>
+      }
+
+      @if (selectedFile(); as f) {
+      <div class="file-selected">
+        <div class="file-icon">📄</div>
+        <div class="file-info">
+          <div class="file-name">{{ f.name }}</div>
+          <div class="file-meta">{{ formatSize(f.size) }}</div>
+        </div>
+        <button class="btn btn-secondary" (click)="clear()" title="Убрать файл">✕</button>
+      </div>
+      }
+
+      @if (uploading()) {
+      <div class="uploading">
+        <div class="spinner"></div>
+        <div>Загрузка и разбор DXF…</div>
+      </div>
+      }
+    </div>
+
+    <!-- Действия -->
+    @if (selectedFile() && !uploading()) {
+    <div class="actions">
+      <button class="btn" (click)="upload()">Импортировать</button>
+      <button class="btn btn-secondary" (click)="clear()">Отмена</button>
+    </div>
+    }
+
+    <!-- Ошибка -->
+    @if (error(); as err) {
+    <div class="error-message">
+      <span class="error-icon">⚠</span> {{ err }}
+    </div>
+    }
+
+    <!-- Результат -->
+    @if (result(); as r) {
+    <div class="result-card">
+      <div class="result-header success">
+        <span>✓</span> Импорт завершён
+      </div>
+      <div class="result-body">
+        <div class="stat-grid">
+          <div class="stat">
+            <div class="stat-value">{{ r.points }}</div>
+            <div class="stat-label">точек</div>
+          </div>
+          <div class="stat">
+            <div class="stat-value">{{ r.polylines }}</div>
+            <div class="stat-label">линий</div>
+          </div>
+        </div>
+
+        @if (r.warnings && r.warnings.length > 0) {
+        <div class="warnings">
+          <h4>Предупреждения ({{ r.warnings.length }})</h4>
+          <ul>
+            @for (w of r.warnings; track $index) {
+            <li>{{ w }}</li>
+            }
+          </ul>
+        </div>
+        }
+
+        <a routerLink="/map" class="btn btn-link">Перейти к карте →</a>
+      </div>
+    </div>
+    }
+  </div>
+
+</div>

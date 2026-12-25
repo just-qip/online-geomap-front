@@ -79,3 +79,13 @@ export interface PolylineRequest {
   vertices: Vertex[];
   style: LineStyle | null;
 }
+
+/** Результат импорта DXF. */
+export interface DxfImportResult {
+  /** Сколько точек импортировано. */
+  points: number;
+  /** Сколько линий импортировано. */
+  polylines: number;
+  /** Предупреждения парсера. */
+  warnings: string[];
+}
