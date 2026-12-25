@@ -37,14 +37,23 @@ export class MapComponent {
   /** Радиус прилипания к существующей точке в экранных пикселях. */
   readonly SNAP_RADIUS_PX = 15;
 
-  /** Минимальный и максимальный зум. */
-  private readonly MIN_ZOOM = 1e-7;
-  private readonly MAX_ZOOM = 1e9;
-
   /**
    * Пикселей на метр при масштабе 1:1 (96 DPI — стандарт CSS-пикселей).
+   * 96 DPI — это стандарт CSS (1 дюйм = 96 px), поэтому экранный масштаб
+   * считаем именно от него: 1 м = 1000 мм, 1 мм = 96 / 25.4 px.
    */
   private readonly PX_PER_M_AT_1_1 = (96 / 25.4) * 1000;
+
+  /** Минимальный зум (сильно отдалённый вид). */
+  private readonly MIN_ZOOM = 1e-7;
+
+  /**
+   * Максимальный зум = масштаб 1:1. Увеличивать карту крупнее реального
+   * размера (масштаб < 1:1) для векторной карты нет смысла — это лишь
+   * давало в поле «1 : N» бессмысленные значения вида «1 : 0.43».
+   * Теперь масштаб всегда не меньше 1:1 и отображается как «1 : N», N ≥ 1.
+   */
+  private readonly MAX_ZOOM = this.PX_PER_M_AT_1_1;
 
   /** Дефолтный цвет линии, если стиль не задан. */
   private readonly DEFAULT_STROKE = '#38a169';
@@ -222,17 +231,76 @@ export class MapComponent {
     input.value = String(this.currentScale());
   }
 
-  // ---------- Адаптивная сетка ----------
+  // ---------- Адаптивная сетка (топографическая разбивка) ----------
+
+  /**
+   * Стандартные топографические масштабы и шаг координатной/километровой
+   * сетки на местности (м). Планы 1:500–1:5000 — сетка через 10 см листа;
+   * карты 1:10 000 и мельче — километровая сетка (1, 2, 4, 10, 20 км).
+   */
+  private static readonly TOPO_SCALES: ReadonlyArray<readonly [number, number]> = [
+    [500, 50],
+    [1000, 100],
+    [2000, 200],
+    [5000, 500],
+    [10_000, 1_000],
+    [25_000, 1_000],
+    [50_000, 1_000],
+    [100_000, 2_000],
+    [200_000, 4_000],
+    [500_000, 10_000],
+    [1_000_000, 20_000],
+  ];
+
+  /** Стандартный ряд «1-2-5» для шага сетки (м) за пределами таблицы. */
+  private static readonly GRID_STEPS: readonly number[] = [
+    1e-6, 2e-6, 5e-6, 1e-5, 2e-5, 5e-5, 1e-4, 2e-4, 5e-4, 1e-3, 2e-3, 5e-3,
+    1e-2, 2e-2, 5e-2, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500,
+    1_000, 2_000, 5_000, 10_000, 20_000, 50_000, 100_000, 200_000, 500_000,
+    1_000_000, 2_000_000, 5_000_000, 10_000_000, 20_000_000, 50_000_000,
+    100_000_000, 200_000_000, 500_000_000, 1_000_000_000,
+  ];
+
   private readonly gridStep = computed<number>(() => {
-    const targetPx = 100;
-    const rawWorld = targetPx / this.zoom();
-    const steps = [
-      1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 0.1, 1, 5, 10, 50, 100, 500, 1000, 5000, 10_000, 50_000,
-      100_000, 500_000, 1_000_000, 5_000_000, 10_000_000, 50_000_000, 100_000_000,
-    ];
-    for (const s of steps) if (s >= rawWorld) return s;
-    return steps[steps.length - 1];
+    return this.gridStepForScale(this.currentScale());
   });
+
+  /** Шаг координатной сетки (м) для заданного масштаба 1:N. */
+  private gridStepForScale(scale: number): number {
+    const table = MapComponent.TOPO_SCALES;
+
+    // Крупнее 1:500 (до 1:1) стандартного плана нет — сетка через ~10 см.
+    if (scale < table[0][0]) {
+      return MapComponent.niceStep(scale / 10);
+    }
+
+    const last = table[table.length - 1];
+
+    // Мельче 1:1 000 000 — продолжаем километровый ряд (сетка через 2 см).
+    if (scale > last[0]) {
+      return MapComponent.niceStep(scale * (last[1] / last[0]));
+    }
+
+    // Внутри таблицы берём шаг ближайшего стандартного масштаба — сетка
+    // плавно «переключается» между стандартными ступенями.
+    let best = table[0];
+    let bestDist = Math.abs(scale - best[0]);
+    for (const entry of table) {
+      const dist = Math.abs(scale - entry[0]);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = entry;
+      }
+    }
+    return best[1];
+  }
+
+  /** Наименьшее значение из ряда «1-2-5», не меньшее raw. */
+  private static niceStep(raw: number): number {
+    const steps = MapComponent.GRID_STEPS;
+    for (const s of steps) if (s >= raw) return s;
+    return steps[steps.length - 1];
+  }
 
   readonly gridX = computed(() => {
     const b = this.debouncedBbox();
@@ -449,6 +517,85 @@ export class MapComponent {
     return hasData ? { minX, maxX, minY, maxY } : null;
   }
 
+  /**
+   * Центр самой «плотной» области данных.
+   *
+   * Каждая точка учитывается один раз в своих координатах, каждая линия —
+   * один раз в своём центроиде (среднем по вершинам). По габаритному
+   * прямоугольнику всех данных строится гистограмма на сетке 20×20, и
+   * возвращается среднее положение сэмплов в самой заполненной ячейке.
+   * Это позволяет открывать карту там, где больше всего точек и линий,
+   * а не по центру пустого прямоугольника с далёкими одиночными объектами.
+   */
+  private computeDensityCenter(): { x: number; y: number } | null {
+    const samples: { x: number; y: number }[] = [];
+
+    for (const p of this.points()) {
+      samples.push({ x: p.x, y: p.y });
+    }
+
+    for (const pl of this.polylines()) {
+      const verts = pl.vertices ?? [];
+      if (verts.length === 0) continue;
+      let sx = 0;
+      let sy = 0;
+      for (const v of verts) {
+        sx += v.x;
+        sy += v.y;
+      }
+      samples.push({ x: sx / verts.length, y: sy / verts.length });
+    }
+
+    if (samples.length === 0) return null;
+
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const s of samples) {
+      if (s.x < minX) minX = s.x;
+      if (s.x > maxX) maxX = s.x;
+      if (s.y < minY) minY = s.y;
+      if (s.y > maxY) maxY = s.y;
+    }
+
+    const w = Math.max(maxX - minX, 1e-9);
+    const h = Math.max(maxY - minY, 1e-9);
+
+    const GRID = 20;
+    const count = new Map<number, number>();
+    const sumX = new Map<number, number>();
+    const sumY = new Map<number, number>();
+
+    for (const s of samples) {
+      let cx = Math.floor(((s.x - minX) / w) * GRID);
+      let cy = Math.floor(((s.y - minY) / h) * GRID);
+      cx = Math.min(GRID - 1, Math.max(0, cx));
+      cy = Math.min(GRID - 1, Math.max(0, cy));
+      const key = cx * GRID + cy;
+      count.set(key, (count.get(key) ?? 0) + 1);
+      sumX.set(key, (sumX.get(key) ?? 0) + s.x);
+      sumY.set(key, (sumY.get(key) ?? 0) + s.y);
+    }
+
+    let bestKey: number | null = null;
+    let bestCount = -1;
+    for (const [key, c] of count) {
+      if (c > bestCount) {
+        bestCount = c;
+        bestKey = key;
+      }
+    }
+
+    if (bestKey === null) return null;
+
+    const n = count.get(bestKey) ?? 0;
+    return {
+      x: (sumX.get(bestKey) ?? 0) / n,
+      y: (sumY.get(bestKey) ?? 0) / n,
+    };
+  }
+
   private fitToBounds(): void {
     const bounds = this.computeDataBounds();
     if (!bounds) return;
@@ -461,8 +608,11 @@ export class MapComponent {
     const zoomY = this.viewBoxH() / (h * padding);
     const newZoom = Math.max(this.MIN_ZOOM, Math.min(this.MAX_ZOOM, Math.min(zoomX, zoomY)));
 
-    this.centerX.set((bounds.minX + bounds.maxX) / 2);
-    this.centerY.set((bounds.minY + bounds.maxY) / 2);
+    // Центрируемся по самой плотной области данных (а не по центру габаритов):
+    // так карта открывается там, где больше всего точек и линий.
+    const dense = this.computeDensityCenter();
+    this.centerX.set(dense?.x ?? (bounds.minX + bounds.maxX) / 2);
+    this.centerY.set(dense?.y ?? (bounds.minY + bounds.maxY) / 2);
     this.zoom.set(newZoom);
   }
 
