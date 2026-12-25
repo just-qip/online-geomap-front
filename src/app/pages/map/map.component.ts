@@ -22,6 +22,7 @@ import {
   Polyline,
   PolylineRequest,
   Vertex,
+  LineStyle,
 } from '../../core/models';
 
 type Mode = 'view' | 'create' | 'edit' | 'draw';
@@ -35,6 +36,59 @@ type Mode = 'view' | 'create' | 'edit' | 'draw';
 export class MapComponent {
   /** Радиус прилипания к существующей точке в экранных пикселях. */
   readonly SNAP_RADIUS_PX = 15;
+
+  /** Дефолтный цвет линии, если стиль не задан. */
+  private readonly DEFAULT_STROKE = '#38a169';
+
+  /** Дефолтная толщина линии, если стиль не задан (25 = 0.25 мм). */
+  private readonly DEFAULT_LINEWEIGHT = 25;
+
+  /** Стандартные цвета AutoCAD ACI 1..9. */
+  private readonly ACI_BASE: Record<number, string> = {
+    1: '#FF0000',
+    2: '#FFFF00',
+    3: '#00FF00',
+    4: '#00FFFF',
+    5: '#0000FF',
+    6: '#FF00FF',
+    7: '#FFFFFF',
+    8: '#808080',
+    9: '#C0C0C0',
+  };
+
+  /**
+   * Стандартные паттерны штрихов AutoCAD (в единицах чертежа).
+   * Значения — чередование длины штриха и промежутка.
+   */
+  private readonly LINETYPE_PATTERNS: Record<string, number[]> = {
+    CONTINUOUS: [],
+    DASHED: [12.7, 6.35],
+    HIDDEN: [6.35, 3.175],
+    CENTER: [31.75, 6.35, 6.35, 6.35],
+    PHANTOM: [31.75, 6.35, 6.35, 6.35, 6.35, 6.35],
+    DOT: [0.0, 6.35],
+    DASHDOT: [12.7, 6.35, 0.0, 6.35],
+    BORDER: [12.7, 6.35, 12.7, 6.35],
+    DIVIDE: [12.7, 6.35, 6.35, 6.35],
+  };
+
+  /** Список типов линий для UI-селектора. */
+  readonly linetypeOptions = [
+    'CONTINUOUS',
+    'DASHED',
+    'HIDDEN',
+    'CENTER',
+    'PHANTOM',
+    'DOT',
+    'DASHDOT',
+    'BORDER',
+    'DIVIDE',
+  ];
+
+  /** Стандартные значения lineweight (в 1/100 мм). */
+  readonly lineweightOptions = [
+    0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200,
+  ];
 
   private readonly api = inject(PointApiService);
   private readonly polyApi = inject(PolylineApiService);
@@ -59,13 +113,8 @@ export class MapComponent {
   readonly form = signal<PointRequest>(this.emptyForm());
   readonly polyForm = signal<PolylineRequest>(this.emptyPolyForm());
   readonly drawVertices = signal<Vertex[]>([]);
-
-  /** Точка под курсором в геодезических координатах (для preview линии). */
   readonly cursorGeo = signal<Vertex | null>(null);
-
-  /** Существующая точка, к которой сейчас примагничен курсор. */
   readonly snapPoint = signal<Point | null>(null);
-
   readonly saving = signal(false);
   readonly actionError = signal<string | null>(null);
 
@@ -110,6 +159,17 @@ export class MapComponent {
     const id = this.selectedPolylineId();
     return id === null ? null : (this.polylines().find((l) => l.id === id) ?? null);
   });
+
+  /** Текущий цвет в color-picker = эффективный цвет полиформы. */
+  readonly polyFormColor = computed(() => this.resolveStroke(this.polyForm().style));
+
+  /** Текущий тип линии в селекторе. */
+  readonly polyFormLinetype = computed(() => this.polyForm().style?.linetype ?? 'CONTINUOUS');
+
+  /** Текущая толщина в селекторе. */
+  readonly polyFormLineweight = computed(
+    () => this.polyForm().style?.lineweight ?? this.DEFAULT_LINEWEIGHT,
+  );
 
   /** Атрибут points для SVG-превью линии: нарисованные вершины + курсор/снап. */
   readonly draftPointsAttr = computed(() => {
@@ -206,9 +266,111 @@ export class MapComponent {
     return (this.viewBoxH() / 2 - sy) / this.zoom() + this.centerY();
   }
 
-  // ---------- Отрисовка линий ----------
+  // ---------- Стили линий (DXF → SVG) ----------
 
-  /** Преобразует вершины линии в строку для SVG-атрибута points. Null-safe. */
+  /**
+   * Преобразует стиль DXF в SVG-цвет.
+   * Приоритет: trueColor > aciColor > дефолт.
+   */
+  resolveStroke(style?: LineStyle | null): string {
+    if (!style) return this.DEFAULT_STROKE;
+    if (style.trueColor) return style.trueColor;
+    if (style.aciColor) {
+      const hex = this.aciToHex(style.aciColor);
+      if (hex) return hex;
+    }
+    return this.DEFAULT_STROKE;
+  }
+
+  /**
+   * Преобразует DXF-lineweight (1/100 мм) в SVG stroke-width (px).
+   * 25 = 0.25 мм → ≈1 px. Минимум — 1 px, чтобы линия была видна.
+   */
+  resolveStrokeWidth(style?: LineStyle | null): number {
+    const lw = style?.lineweight ?? this.DEFAULT_LINEWEIGHT;
+    const mm = lw / 100;
+    const px = mm * 3.78; // 96 dpi / 25.4
+    return Math.max(1, px);
+  }
+
+  /**
+   * Преобразует тип линии DXF в SVG stroke-dasharray.
+   * Возвращает {@code null} для сплошной линии.
+   */
+  resolveDashArray(style?: LineStyle | null): string | null {
+    if (!style?.linetype) return null;
+    const pattern = this.LINETYPE_PATTERNS[style.linetype.toUpperCase()];
+    if (!pattern || pattern.length === 0) return null;
+    const scale = style.linetypeScale ?? 1;
+    return pattern.map((v) => (v * scale).toFixed(2)).join(' ');
+  }
+
+  /**
+   * ACI-индекс (1..255) → #RRGGBB.
+   * Стандартная палитра AutoCAD: 1..9 — базовые цвета,
+   * 10..249 — цветовой круг, 250..255 — серые.
+   */
+  private aciToHex(aci: number): string | null {
+    if (aci < 1 || aci > 255) return null;
+    if (aci <= 9) return this.ACI_BASE[aci] ?? null;
+    if (aci >= 250) {
+      const grey = [51, 91, 132, 173, 214, 255][aci - 250];
+      const hex = grey.toString(16).padStart(2, '0');
+      return `#${hex}${hex}${hex}`;
+    }
+    // 10..249: 24 группы по 10 оттенков
+    const idx = aci - 10;
+    const hue = Math.floor(idx / 10) * 15;
+    const shade = idx % 10;
+    const table: [number, number][] = [
+      [100, 50],
+      [100, 100],
+      [75, 100],
+      [50, 100],
+      [25, 100],
+      [100, 40],
+      [80, 60],
+      [60, 80],
+      [50, 60],
+      [40, 80],
+    ];
+    const [sat, lum] = table[shade];
+    return this.hslToHex(hue, sat, lum);
+  }
+
+  /** HSL → #RRGGBB. */
+  private hslToHex(h: number, s: number, l: number): string {
+    const sn = s / 100;
+    const ln = l / 100;
+    const k = (n: number) => (n + h / 30) % 12;
+    const a = sn * Math.min(ln, 1 - ln);
+    const f = (n: number) => ln - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+    const toHex = (x: number) =>
+      Math.round(x * 255)
+        .toString(16)
+        .padStart(2, '0');
+    return `#${toHex(f(0))}${toHex(f(8))}${toHex(f(4))}`;
+  }
+
+  // ---------- Атрибуты для конкретной линии ----------
+
+  /** Цвет линии: красный для выбранной, иначе из стиля. */
+  polylineStrokeColor(pl: Polyline): string {
+    return pl.id === this.selectedPolylineId() ? '#f56565' : this.resolveStroke(pl.style);
+  }
+
+  /** Толщина линии: +1 px для выбранной. */
+  polylineStrokeWidth(pl: Polyline): number {
+    const base = this.resolveStrokeWidth(pl.style);
+    return pl.id === this.selectedPolylineId() ? base + 1 : base;
+  }
+
+  /** Штрих линии. */
+  polylineDashArray(pl: Polyline): string | null {
+    return this.resolveDashArray(pl.style);
+  }
+
+  /** Точки для SVG-атрибута points. Null-safe. */
   polylinePointsAttr(pl: Polyline): string {
     if (!pl.vertices || pl.vertices.length === 0) return '';
     return pl.vertices
@@ -216,7 +378,8 @@ export class MapComponent {
       .join(' ');
   }
 
-  /** Ищет ближайшую существующую точку в пределах радиуса прилипания. */
+  // ---------- Snap / курсор ----------
+
   private findSnapPoint(sx: number, sy: number): Point | null {
     let best: Point | null = null;
     let bestDist = this.SNAP_RADIUS_PX;
@@ -233,7 +396,6 @@ export class MapComponent {
     return best;
   }
 
-  /** Обновляет позицию курсора и точку прилипания для режима рисования. */
   private updateDrawCursor(e: MouseEvent): void {
     if (this.mode() !== 'draw' || this.dragging) {
       this.cursorGeo.set(null);
@@ -272,13 +434,10 @@ export class MapComponent {
     });
   }
 
-  /** Добавляет вершину в черновик линии без дублирования подряд идущих. */
   private addDrawVertex(v: Vertex): void {
     const existing = this.drawVertices();
     const last = existing[existing.length - 1];
-    if (last && this.sameVertex(last, v)) {
-      return;
-    }
+    if (last && this.sameVertex(last, v)) return;
     this.drawVertices.set([...existing, v]);
   }
 
@@ -303,7 +462,6 @@ export class MapComponent {
     this.centerX.set(gxBefore - (svgPt.x - this.viewBoxW() / 2) / newZoom);
     this.centerY.set(gyBefore + (svgPt.y - this.viewBoxH() / 2) / newZoom);
 
-    // После изменения масштаба пересчитываем прилипание под курсором
     this.updateDrawCursor(e);
   }
 
@@ -370,12 +528,10 @@ export class MapComponent {
   // ---------- Клик по карте ----------
 
   onMapClick(e: MouseEvent): void {
-    // Сначала обрабатываем drag — если было панорамирование, клик игнорируем
     if (this.wasDrag) {
       this.wasDrag = false;
       return;
     }
-    // В edit-режиме клик по пустому месту ничего не делает
     if (this.mode() === 'edit') return;
 
     const svgPt = this.eventToViewBox(e);
@@ -385,10 +541,8 @@ export class MapComponent {
     const gy = +this.screenToGeodeticY(svgPt.y).toFixed(2);
 
     if (this.mode() === 'create') {
-      // Уже в форме новой точки — просто обновляем координаты
       this.form.update((f) => ({ ...f, x: gx, y: gy }));
     } else if (this.mode() === 'draw') {
-      // Рисование линии: приоритет — прилипание к существующей точке
       const snap = this.findSnapPoint(svgPt.x, svgPt.y);
       if (snap) {
         this.addDrawVertex({ x: snap.x, y: snap.y, z: snap.z ?? 0 });
@@ -397,7 +551,6 @@ export class MapComponent {
       }
       this.updateDrawCursor(e);
     } else {
-      // view → создаём новую точку
       this.form.set({ ...this.emptyForm(), x: gx, y: gy });
       this.selectedId.set(null);
       this.selectedPolylineId.set(null);
@@ -408,22 +561,16 @@ export class MapComponent {
   // ---------- Клик по точке ----------
 
   onPointClick(p: Point, e: MouseEvent): void {
-    // В draw-режиме клик по точке пробрасываем в onMapClick,
-    // где сработает snap и добавится вершина с точными (x, y, z).
     if (this.mode() === 'draw') return;
-
-    // После панорамирования клик по точке не считается выбором
     if (this.wasDrag) return;
 
     e.stopPropagation();
 
-    // В create-режиме клик по точке подставляет её координаты в форму
     if (this.mode() === 'create') {
       this.form.update((f) => ({ ...f, x: p.x, y: p.y, z: p.z ?? 0 }));
       return;
     }
 
-    // view / edit → переключаемся на эту точку
     this.selectedId.set(p.id);
     this.selectedPolylineId.set(null);
     this.mode.set('edit');
@@ -440,9 +587,7 @@ export class MapComponent {
   // ---------- Клик по линии ----------
 
   onPolylineClick(pl: Polyline, e: MouseEvent): void {
-    // В draw-режиме пропускаем наверх — onMapClick добавит вершину
     if (this.mode() === 'draw') return;
-
     if (this.wasDrag) return;
 
     e.stopPropagation();
@@ -455,6 +600,7 @@ export class MapComponent {
       description: pl.description ?? '',
       closed: pl.closed,
       vertices: (pl.vertices ?? []).map((v) => ({ ...v })),
+      style: pl.style ? { ...pl.style } : this.defaultLineStyle(),
     });
     this.mode.set('edit');
   }
@@ -478,6 +624,30 @@ export class MapComponent {
 
   undoDrawVertex(): void {
     this.drawVertices.update((arr) => arr.slice(0, -1));
+  }
+
+  // ---------- Обновление стиля из формы ----------
+
+  updateStyleLinetype(linetype: string): void {
+    this.polyForm.update((f) => ({
+      ...f,
+      style: { ...(f.style ?? this.defaultLineStyle()), linetype },
+    }));
+  }
+
+  updateStyleColor(hex: string): void {
+    this.polyForm.update((f) => ({
+      ...f,
+      // При выборе цвета из picker — задаём trueColor, сбрасываем aciColor
+      style: { ...(f.style ?? this.defaultLineStyle()), trueColor: hex, aciColor: null },
+    }));
+  }
+
+  updateStyleLineweight(lineweight: number): void {
+    this.polyForm.update((f) => ({
+      ...f,
+      style: { ...(f.style ?? this.defaultLineStyle()), lineweight },
+    }));
   }
 
   cancelForm(): void {
@@ -599,7 +769,23 @@ export class MapComponent {
   }
 
   private emptyPolyForm(): PolylineRequest {
-    return { name: '', description: '', closed: false, vertices: [] };
+    return {
+      name: '',
+      description: '',
+      closed: false,
+      vertices: [],
+      style: this.defaultLineStyle(),
+    };
+  }
+
+  private defaultLineStyle(): LineStyle {
+    return {
+      linetype: 'CONTINUOUS',
+      aciColor: null,
+      trueColor: this.DEFAULT_STROKE,
+      lineweight: this.DEFAULT_LINEWEIGHT,
+      linetypeScale: 1,
+    };
   }
 
   private eventToViewBox(e: MouseEvent): DOMPoint | null {

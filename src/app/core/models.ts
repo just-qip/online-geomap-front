@@ -42,6 +42,23 @@ export interface Vertex {
   z: number;
 }
 
+/**
+ * Стиль линии в терминах AutoCAD/DXF.
+ * Все поля опциональны — при null применяется дефолт при рендере.
+ */
+export interface LineStyle {
+  /** Тип линии: 'CONTINUOUS', 'DASHED', 'HIDDEN', 'CENTER', 'PHANTOM', 'DOT' ... */
+  linetype: string | null;
+  /** Индекс цвета AutoCAD (1..255). */
+  aciColor: number | null;
+  /** Цвет #RRGGBB; приоритетнее aciColor. */
+  trueColor: string | null;
+  /** Толщина в 1/100 мм (25 = 0.25 мм). */
+  lineweight: number | null;
+  /** Множитель паттерна штрихов. */
+  linetypeScale: number | null;
+}
+
 /** Линия (полилиния). */
 export interface Polyline {
   id: number;
@@ -49,6 +66,7 @@ export interface Polyline {
   description: string;
   closed: boolean;
   vertices: Vertex[];
+  style: LineStyle | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -59,4 +77,5 @@ export interface PolylineRequest {
   description: string;
   closed: boolean;
   vertices: Vertex[];
+  style: LineStyle | null;
 }

@@ -199,31 +199,25 @@
   pointer-events: none;
 }
 
-/* ---------- Линии ---------- */
+/* ---------- Линии ----------
+   ВНИМАНИЕ: stroke, stroke-width, stroke-dasharray НЕ задаём в CSS —
+   они приходят из [attr.*] привязок (цвет, толщина, штрих из LineStyle).
+   CSS-правила перебивают presentation attributes, поэтому любые
+   значения stroke в этом классе сломали бы рендер стилей. */
 .polyline {
   fill: none;
-  stroke: #38a169;
-  stroke-width: 2;
   stroke-linejoin: round;
   stroke-linecap: round;
   cursor: pointer;
-  transition: stroke 0.15s ease;
-}
-
-.polyline:hover {
-  stroke: #2f855a;
 }
 
 .polyline.selected {
-  stroke: #f56565;
-  stroke-width: 3;
   filter: drop-shadow(0 0 4px rgba(245, 101, 101, 0.6));
 }
 
+/* Черновик при рисовании: пунктир для «в процессе» + цвет/толщина из стиля */
 .polyline.draft {
-  stroke: #c05621;
   stroke-dasharray: 6 4;
-  stroke-width: 2;
   pointer-events: none;
 }
 
@@ -234,7 +228,27 @@
   pointer-events: none;
 }
 
-/* ---------- Не перехватывать клики ---------- */
+.cursor-point {
+  fill: #c05621;
+  stroke: white;
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+
+.snap-ring {
+  fill: none;
+  stroke: #38a169;
+  stroke-width: 2.5;
+  stroke-dasharray: 4 3;
+  pointer-events: none;
+  animation: snap-pulse 1s ease-in-out infinite;
+}
+
+@keyframes snap-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
 .pending-point,
 .draw-polyline {
   pointer-events: none;
@@ -281,6 +295,14 @@
   gap: 12px;
 }
 
+/* Сетка для стиля: тип, цвет, толщина */
+.style-grid {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  align-items: end;
+}
+
 .form-field {
   display: flex;
   flex-direction: column;
@@ -296,7 +318,8 @@
 }
 
 .form-field input,
-.form-field textarea {
+.form-field textarea,
+.form-field select {
   padding: 8px 10px;
   border: 1px solid #cbd5e0;
   border-radius: 6px;
@@ -307,15 +330,24 @@
   background: #fafbfc;
 }
 
+.form-field input[type="color"] {
+  width: 56px;
+  height: 36px;
+  padding: 2px;
+  cursor: pointer;
+}
+
 .form-field input[type="checkbox"] {
   width: auto;
   height: 20px;
   padding: 0;
   align-self: flex-start;
+  cursor: pointer;
 }
 
 .form-field input:focus,
-.form-field textarea:focus {
+.form-field textarea:focus,
+.form-field select:focus {
   border-color: #4d96ff;
   box-shadow: 0 0 0 2px rgba(77, 150, 255, 0.15);
   background: #fff;
@@ -416,6 +448,20 @@
   color: #4a5568;
 }
 
+.points-table .style-cell {
+  white-space: nowrap;
+}
+
+.style-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  border: 1px solid #cbd5e0;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
 .btn-icon {
   background: none;
   border: none;
@@ -439,28 +485,8 @@
   .editor-section.form-section {
     flex: 0 0 45%;
   }
-  .form-grid {
+  .form-grid,
+  .style-grid {
     grid-template-columns: 1fr;
   }
-}
-
-.cursor-point {
-  fill: #c05621;
-  stroke: white;
-  stroke-width: 1.5;
-  pointer-events: none;
-}
-
-.snap-ring {
-  fill: none;
-  stroke: #38a169;
-  stroke-width: 2.5;
-  stroke-dasharray: 4 3;
-  pointer-events: none;
-  animation: snap-pulse 1s ease-in-out infinite;
-}
-
-@keyframes snap-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.5; }
 }
