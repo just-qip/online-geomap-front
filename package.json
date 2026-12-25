@@ -1,0 +1,36 @@
+{
+  "name": "online-geomap-front",
+  "version": "1.0.0",
+  "scripts": {
+    "ng": "ng",
+    "start": "ng serve",
+    "build": "ng build",
+    "watch": "ng build --watch --configuration development",
+    "test": "ng test"
+  },
+  "private": true,
+  "packageManager": "npm@10.8.2",
+  "dependencies": {
+    "@angular/common": "^22.3.3",
+    "@angular/compiler": "^22.3.3",
+    "@angular/core": "^22.3.3",
+    "@angular/forms": "^22.3.3",
+    "@angular/platform-browser": "^22.3.3",
+    "@angular/router": "^22.3.3",
+    "rxjs": "~7.8.0",
+    "tslib": "^2.3.0"
+  },
+  "devDependencies": {
+    "@angular/build": "^22.3.1",
+    "@angular/cli": "^22.3.1",
+    "@angular/compiler-cli": "^22.3.3",
+    "prettier": "^3.8.1",
+    "typescript": "~6.0.3"
+  },
+  "allowScripts": {
+    "esbuild": false,
+    "lmdb": false,
+    "msgpackr-extract": false,
+    "@parcel/watcher": false
+  }
+}

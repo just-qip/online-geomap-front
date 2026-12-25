@@ -1,0 +1,206 @@
+<div class="editor-panel">
+
+  <!-- ============ КАРТА ============ -->
+  <div class="editor-section map-section">
+    <div class="section-header">
+      <h2>Карта</h2>
+      <div class="header-controls">
+        <span class="size-indicator">{{ visibleBboxLabel() }}</span>
+        <span class="size-indicator">zoom {{ zoom() | number:'1.2-2' }}</span>
+        <span class="size-indicator">шаг сетки: {{ gridStep() }}</span>
+        <span class="size-indicator">точек: {{ points().length }}</span>
+        <button class="btn btn-secondary" (click)="zoomOut()" title="Уменьшить">−</button>
+        <button class="btn btn-secondary" (click)="zoomIn()" title="Увеличить">+</button>
+        <button class="btn btn-secondary" (click)="resetZoom()" title="Сбросить">⟲</button>
+      </div>
+    </div>
+
+    <div class="map-container" #mapContainer>
+      <svg #svg
+           class="map-svg"
+           [attr.viewBox]="'0 0 ' + viewBoxW() + ' ' + viewBoxH()"
+           (wheel)="onWheel($event)"
+           (mousedown)="onMouseDown($event)"
+           (click)="onMapClick($event)">
+
+        <!-- Сетка -->
+        <g class="grid">
+          @for (gx of gridX(); track gx) {
+          <line [attr.x1]="geodeticToScreenX(gx)" y1="0"
+                [attr.x2]="geodeticToScreenX(gx)" [attr.y2]="viewBoxH()" />
+          }
+          @for (gy of gridY(); track gy) {
+          <line x1="0" [attr.y1]="geodeticToScreenY(gy)"
+                [attr.x2]="viewBoxW()" [attr.y2]="geodeticToScreenY(gy)" />
+          }
+        </g>
+
+        <!-- Оси -->
+        <g class="axes">
+          <line x1="0" [attr.y1]="geodeticToScreenY(0)"
+                [attr.x2]="viewBoxW()" [attr.y2]="geodeticToScreenY(0)"
+                class="axis-x" />
+          <line [attr.x1]="geodeticToScreenX(0)" y1="0"
+                [attr.x2]="geodeticToScreenX(0)" [attr.y2]="viewBoxH()"
+                class="axis-y" />
+        </g>
+
+        <!-- Точки -->
+        <g class="points">
+          @for (p of points(); track p.id) {
+          <g class="point-group">
+            <circle class="marker"
+                    [class.selected]="p.id === selectedId()"
+                    [attr.cx]="geodeticToScreenX(p.x)"
+                    [attr.cy]="geodeticToScreenY(p.y)"
+                    [attr.r]="p.id === selectedId() ? 9 : 6"
+                    (click)="onPointClick(p, $event)" />
+            <text class="label"
+                  [attr.x]="geodeticToScreenX(p.x) + 10"
+                  [attr.y]="geodeticToScreenY(p.y) - 10">
+              №{{ p.number }} {{ p.name }}
+            </text>
+          </g>
+          }
+        </g>
+
+        <!-- Точка в процессе создания -->
+        @if (mode() === 'create') {
+        <g class="pending-point">
+          <circle class="marker pending"
+                  [attr.cx]="geodeticToScreenX(form().x)"
+                  [attr.cy]="geodeticToScreenY(form().y)"
+                  r="8" />
+          <line class="crosshair"
+                [attr.x1]="geodeticToScreenX(form().x) - 14"
+                [attr.y1]="geodeticToScreenY(form().y)"
+                [attr.x2]="geodeticToScreenX(form().x) + 14"
+                [attr.y2]="geodeticToScreenY(form().y)" />
+          <line class="crosshair"
+                [attr.x1]="geodeticToScreenX(form().x)"
+                [attr.y1]="geodeticToScreenY(form().y) - 14"
+                [attr.x2]="geodeticToScreenX(form().x)"
+                [attr.y2]="geodeticToScreenY(form().y) + 14" />
+        </g>
+        }
+
+        <text x="10" y="20" class="axis-label">↑ Y (геодезическая, растёт вверх)</text>
+      </svg>
+
+      @if (loading()) {
+      <div class="map-loading">Загрузка…</div>
+      }
+    </div>
+  </div>
+
+  <!-- ============ ФОРМА / СПИСОК ============ -->
+  <div class="editor-section form-section">
+    <div class="section-header">
+      <h2>
+        @switch (mode()) {
+        @case ('create') { Новая точка }
+        @case ('edit') { Точка №{{ form().number }} }
+        @default { Точки в области }
+        }
+      </h2>
+      <div class="header-controls">
+        @if (mode() !== 'view') {
+        <button class="btn btn-secondary" (click)="cancelForm()">Отмена</button>
+        }
+      </div>
+    </div>
+
+    @if (error(); as err) {
+    <div class="error-message">
+      <span class="error-icon">⚠</span> {{ err }}
+    </div>
+    }
+
+    <!-- Форма -->
+    @if (mode() !== 'view') {
+    <div class="form-body">
+      <div class="form-grid">
+        <label class="form-field">
+          <span>Номер *</span>
+          <input type="text"
+                 [ngModel]="form().number"
+                 (ngModelChange)="form.update(f => ({...f, number: $event}))"
+                 maxlength="64" placeholder="1" required />
+        </label>
+        <label class="form-field">
+          <span>Название</span>
+          <input type="text"
+                 [ngModel]="form().name"
+                 (ngModelChange)="form.update(f => ({...f, name: $event}))"
+                 maxlength="255" placeholder="Пункт А" />
+        </label>
+        <label class="form-field">
+          <span>X (восток)</span>
+          <input type="number"
+                 [ngModel]="form().x"
+                 (ngModelChange)="form.update(f => ({...f, x: +$event}))"
+                 step="0.01" />
+        </label>
+        <label class="form-field">
+          <span>Y (север)</span>
+          <input type="number"
+                 [ngModel]="form().y"
+                 (ngModelChange)="form.update(f => ({...f, y: +$event}))"
+                 step="0.01" />
+        </label>
+        <label class="form-field form-field-full">
+          <span>Описание</span>
+          <textarea rows="2"
+                    [ngModel]="form().description"
+                    (ngModelChange)="form.update(f => ({...f, description: $event}))"
+                    maxlength="2000" placeholder="Описание точки"></textarea>
+        </label>
+      </div>
+      <div class="form-actions">
+        <button class="btn" (click)="saveForm()"
+                [disabled]="saving() || !form().number">
+          {{ mode() === 'create' ? 'Создать' : 'Сохранить' }}
+        </button>
+        <button class="btn btn-secondary" (click)="cancelForm()">Отмена</button>
+        @if (mode() === 'edit' && selectedPoint(); as sp) {
+        <button class="btn btn-danger" (click)="deletePoint(sp, $event)">Удалить</button>
+        }
+      </div>
+    </div>
+    }
+
+    <!-- Список -->
+    @if (mode() === 'view') {
+    <div class="point-list">
+      @if (points().length === 0) {
+      <div class="state-message">
+        В видимой области точек нет.<br />
+        Кликните по карте, чтобы добавить новую.
+      </div>
+      } @else {
+      <table class="points-table">
+        <thead>
+        <tr>
+          <th>№</th><th>Название</th><th>X</th><th>Y</th><th>Тайл</th><th></th>
+        </tr>
+        </thead>
+        <tbody>
+        @for (p of points(); track p.id) {
+        <tr class="row-clickable" (click)="onPointClick(p, $event)">
+          <td class="mono">{{ p.number }}</td>
+          <td>{{ p.name }}</td>
+          <td class="mono">{{ p.x | number:'1.2-2' }}</td>
+          <td class="mono">{{ p.y | number:'1.2-2' }}</td>
+          <td class="mono">({{ p.tileX }}, {{ p.tileY }})</td>
+          <td>
+            <button class="btn-icon" (click)="deletePoint(p, $event)" title="Удалить">✕</button>
+          </td>
+        </tr>
+        }
+        </tbody>
+      </table>
+      }
+    </div>
+    }
+  </div>
+</div>
