@@ -12,13 +12,22 @@ export class CadApiService {
   /**
    * Загрузить DXF-файл на сервер.
    *
-   * @param file    файл .dxf
-   * @param invertY инвертировать ось Y (y → -y) при импорте
+   * @param file                файл .dxf
+   * @param invertY             инвертировать ось Y (y → -y) при импорте
+   * @param applyUnitConversion переводить координаты из единиц $INSUNITS в метры
+   * @param coordOrder          порядок осей в DXF (XYZ / ZXY / ...)
    */
-  importDxf(file: File, invertY: boolean): Promise<DxfImportResult> {
+  importDxf(
+    file: File,
+    invertY: boolean,
+    applyUnitConversion: boolean,
+    coordOrder: string,
+  ): Promise<DxfImportResult> {
     const form = new FormData();
     form.append('file', file);
     form.append('invertY', String(invertY));
+    form.append('applyUnitConversion', String(applyUnitConversion));
+    form.append('coordOrder', coordOrder);
     return firstValueFrom(this.http.post<DxfImportResult>(`${this.api}/import`, form));
   }
 }

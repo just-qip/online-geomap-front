@@ -67,6 +67,32 @@
         В AutoCAD и большинстве геодезических программ Y растёт вверх,
         и инверсия не нужна.
       </p>
+
+      <label class="checkbox-row"
+             title="Переводить координаты из единиц файла ($INSUNITS) в метры">
+        <input type="checkbox"
+               [ngModel]="applyUnitConversion()"
+               (ngModelChange)="applyUnitConversion.set($event)" />
+        <span class="checkbox-label">Конвертировать единицы в метры</span>
+      </label>
+
+      <div class="select-row">
+        <label for="coord-order" class="checkbox-row">Порядок осей</label>
+        <select id="coord-order"
+                [ngModel]="coordOrder()"
+                (ngModelChange)="coordOrder.set($event)">
+          <option value="XYZ">XYZ — X, Y, Z (стандарт AutoCAD)</option>
+          <option value="ZXY">ZXY — высота первой (Z, X, Y)</option>
+          <option value="YXZ">YXZ — Y, X, Z</option>
+          <option value="XZY">XZY — X, Z, Y</option>
+          <option value="YZX">YZX — Y, Z, X</option>
+          <option value="ZYX">ZYX — Z, Y, X</option>
+        </select>
+      </div>
+      <p class="option-hint">
+        Для геодезических файлов, где первой идёт высота, выберите <code>ZXY</code>.
+        В стандартном AutoCAD порядок — <code>XYZ</code>.
+      </p>
     </div>
     }
 

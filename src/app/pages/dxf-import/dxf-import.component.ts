@@ -17,6 +17,8 @@ export class DxfImportComponent {
   readonly uploading = signal(false);
   readonly dragOver = signal(false);
   readonly invertY = signal(false);
+  readonly applyUnitConversion = signal(false);
+  readonly coordOrder = signal('XYZ');
   readonly result = signal<DxfImportResult | null>(null);
   readonly error = signal<string | null>(null);
 
@@ -75,7 +77,12 @@ export class DxfImportComponent {
     this.result.set(null);
 
     try {
-      const res = await this.cadApi.importDxf(file, this.invertY());
+      const res = await this.cadApi.importDxf(
+        file,
+        this.invertY(),
+        this.applyUnitConversion(),
+        this.coordOrder(),
+      );
       this.result.set(res);
       this.selectedFile.set(null);
     } catch (err: unknown) {

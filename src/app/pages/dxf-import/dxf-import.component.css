@@ -365,3 +365,26 @@
   line-height: 1.5;
   color: #718096;
 }
+
+.select-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.select-row .checkbox-row {
+  cursor: default;
+  flex-shrink: 0;
+}
+
+.select-row select {
+  flex: 1;
+  padding: 6px 10px;
+  border: 1px solid #cbd5e0;
+  border-radius: 6px;
+  font-size: 14px;
+  color: #2d3748;
+  background: #fff;
+  cursor: pointer;
+}
