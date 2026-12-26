@@ -16,6 +16,8 @@ import { httpResource } from '@angular/common/http';
 import { PointApiService } from '../../core/api/point-api.service';
 import { PolylineApiService } from '../../core/api/polyline-api.service';
 import { OverviewApiService } from '../../core/api/overview-api.service';
+import { AnnotationApiService } from '../../core/api/annotation-api.service';
+import { RasterApiService } from '../../core/api/raster-api.service';
 import {
   Point,
   PointRequest,
@@ -25,6 +27,8 @@ import {
   Vertex,
   LineStyle,
   Overview,
+  Annotation,
+  RasterImage,
 } from '../../core/models';
 
 type Mode = 'view' | 'create' | 'edit' | 'draw';
@@ -57,6 +61,12 @@ export class MapComponent {
 
   /** Дефолтная толщина линии, если стиль не задан (25 = 0.25 мм). */
   private readonly DEFAULT_LINEWEIGHT = 25;
+
+  /** Минимальный размер шрифта надписи в экранных пикселях. */
+  private readonly MIN_TEXT_PX = 10;
+
+  /** Дефолтный цвет надписи, если в DXF цвет не задан. */
+  private readonly DEFAULT_TEXT_COLOR = '#2d3748';
 
   /** Стандартные цвета AutoCAD ACI 1..9. */
   private readonly ACI_BASE: Record<number, string> = {
@@ -103,6 +113,8 @@ export class MapComponent {
   private readonly api = inject(PointApiService);
   private readonly polyApi = inject(PolylineApiService);
   private readonly overviewApi = inject(OverviewApiService);
+  private readonly annotationApi = inject(AnnotationApiService);
+  private readonly rasterApi = inject(RasterApiService);
   private readonly destroyRef = inject(DestroyRef);
 
   @ViewChild('svg', { static: true }) svgRef!: ElementRef<SVGSVGElement>;
@@ -166,6 +178,16 @@ export class MapComponent {
     defaultValue: [],
   });
 
+  private readonly annotationsResource = httpResource<Annotation[]>(
+    () => this.annotationApi.listUrl,
+    { defaultValue: [] },
+  );
+
+  private readonly rastersResource = httpResource<RasterImage[]>(
+    () => this.rasterApi.listUrl,
+    { defaultValue: [] },
+  );
+
   private readonly overviewResource = httpResource<Overview | null>(
     () => this.overviewApi.listUrl,
     { defaultValue: null },
@@ -182,6 +204,8 @@ export class MapComponent {
 
   readonly points = computed(() => this.pointsResource.value() ?? []);
   readonly polylines = computed(() => this.polylinesResource.value() ?? []);
+  readonly annotations = computed(() => this.annotationsResource.value() ?? []);
+  readonly rasters = computed(() => this.rastersResource.value() ?? []);
   readonly loading = computed(() => this.pointsResource.isLoading());
   readonly error = computed(() => this.actionError() ?? this.resourceError());
 
@@ -415,7 +439,8 @@ export class MapComponent {
       const pts = this.points();
       if (this.userInteracted()) return;
       if (!this.viewBoxReady()) return;
-      if (poly.length === 0 && pts.length === 0) return;
+      if (poly.length === 0 && pts.length === 0
+          && this.annotations().length === 0 && this.rasters().length === 0) return;
 
       const b = this.currentBbox();
       const bounds = this.computeDataBounds();
@@ -562,6 +587,40 @@ export class MapComponent {
       .join(' ');
   }
 
+  // ---------- Надписи (TEXT / MTEXT) и растровые подложки (IMAGE) ----------
+
+  /** Размер шрифта надписи в экранных пикселях (масштабируется с зумом). */
+  annotationFontSize(a: Annotation): number {
+    const base = (a.height ?? 2.5) * this.zoom();
+    return Math.max(base, this.MIN_TEXT_PX);
+  }
+
+  /**
+   * Угол поворота надписи на экране. Ось Y на экране отражена относительно
+   * геодезической, поэтому CAD-поворот (против часовой) инвертируется.
+   */
+  annotationRotation(a: Annotation): number {
+    return -(a.rotation ?? 0);
+  }
+
+  /** Цвет надписи. */
+  annotationColor(a: Annotation): string {
+    return a.color ?? this.DEFAULT_TEXT_COLOR;
+  }
+
+  /** Текст надписи: переносы строк заменяем пробелом (SVG не делает tspans). */
+  annotationText(a: Annotation): string {
+    return (a.content ?? '').replace(/\s*\n\s*/g, ' ');
+  }
+
+  /** Точки рамки растровой подложки для SVG-атрибута points. */
+  rasterPointsAttr(r: RasterImage): string {
+    if (!r.vertices || r.vertices.length === 0) return '';
+    return r.vertices
+      .map((v) => `${this.geodeticToScreenX(v.x)},${this.geodeticToScreenY(v.y)}`)
+      .join(' ');
+  }
+
   // ---------- Zoom to fit ----------
 
   private computeDataBounds(): { minX: number; maxX: number; minY: number; maxY: number } | null {
@@ -583,6 +642,27 @@ export class MapComponent {
     for (const pl of this.polylines()) {
       if (!pl.vertices) continue;
       for (const v of pl.vertices) {
+        if (!Number.isFinite(v.x) || !Number.isFinite(v.y)) continue;
+        hasData = true;
+        if (v.x < minX) minX = v.x;
+        if (v.x > maxX) maxX = v.x;
+        if (v.y < minY) minY = v.y;
+        if (v.y > maxY) maxY = v.y;
+      }
+    }
+
+    for (const a of this.annotations()) {
+      if (!Number.isFinite(a.x) || !Number.isFinite(a.y)) continue;
+      hasData = true;
+      if (a.x < minX) minX = a.x;
+      if (a.x > maxX) maxX = a.x;
+      if (a.y < minY) minY = a.y;
+      if (a.y > maxY) maxY = a.y;
+    }
+
+    for (const r of this.rasters()) {
+      if (!r.vertices) continue;
+      for (const v of r.vertices) {
         if (!Number.isFinite(v.x) || !Number.isFinite(v.y)) continue;
         hasData = true;
         if (v.x < minX) minX = v.x;

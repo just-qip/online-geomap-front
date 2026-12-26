@@ -80,12 +80,50 @@ export interface PolylineRequest {
   style: LineStyle | null;
 }
 
+/** Текстовая надпись (TEXT/MTEXT), импортированная из DXF. */
+export interface Annotation {
+  id: number;
+  /** Текст надписи. */
+  content: string;
+  /** Геодезическая X (восток) — точка вставки. */
+  x: number;
+  /** Геодезическая Y (север) — точка вставки. */
+  y: number;
+  /** Геодезическая Z (высота). */
+  z: number;
+  /** Высота текста в единицах чертежа. */
+  height: number | null;
+  /** Угол поворота (градусы, против часовой стрелки). */
+  rotation: number | null;
+  /** Слой DXF. */
+  layer: string | null;
+  /** Цвет #RRGGBB. */
+  color: string | null;
+}
+
+/** Растровая подложка (IMAGE), импортированная из DXF. */
+export interface RasterImage {
+  id: number;
+  /** Название подложки (IMAGE-handle). */
+  name: string;
+  /** Путь к файлу изображения (из IMAGEDEF). */
+  path: string | null;
+  /** Слой DXF. */
+  layer: string | null;
+  /** Углы рамки подложки в геодезических координатах. */
+  vertices: Vertex[];
+}
+
 /** Результат импорта DXF. */
 export interface DxfImportResult {
   /** Сколько точек импортировано. */
   points: number;
   /** Сколько линий импортировано. */
   polylines: number;
+  /** Сколько текстовых надписей импортировано. */
+  texts: number;
+  /** Сколько растровых подложек импортировано. */
+  rasters: number;
   /** Предупреждения парсера. */
   warnings: string[];
 }

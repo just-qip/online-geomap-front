@@ -221,6 +221,25 @@
   pointer-events: none;
 }
 
+/* ---------- Текстовые надписи (TEXT / MTEXT) ---------- */
+.annotation {
+  pointer-events: none;
+  font-family: inherit;
+  paint-order: stroke;
+  stroke: white;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+/* ---------- Растровая подложка (IMAGE) — рамка-геопривязка ---------- */
+.raster-frame {
+  fill: rgba(113, 128, 150, 0.10);
+  stroke: #718096;
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+  pointer-events: none;
+}
+
 .draw-vertex {
   fill: #fbd38d;
   stroke: #c05621;

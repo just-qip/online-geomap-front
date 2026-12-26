@@ -4,8 +4,9 @@
     <div class="card-header">
       <h2>Импорт DXF</h2>
       <p class="hint">
-        Загрузите DXF-файл из AutoCAD/LibreCAD — точки и полилинии
-        будут добавлены на геодезическую карту.
+        Загрузите DXF-файл из AutoCAD/LibreCAD — точки, полилинии,
+        текстовые надписи и рамки растровых подложек будут добавлены
+        на геодезическую карту.
       </p>
     </div>
 
@@ -126,6 +127,14 @@
           <div class="stat">
             <div class="stat-value">{{ r.polylines }}</div>
             <div class="stat-label">линий</div>
+          </div>
+          <div class="stat">
+            <div class="stat-value">{{ r.texts }}</div>
+            <div class="stat-label">надписей</div>
+          </div>
+          <div class="stat">
+            <div class="stat-value">{{ r.rasters }}</div>
+            <div class="stat-label">подложек</div>
           </div>
         </div>
 

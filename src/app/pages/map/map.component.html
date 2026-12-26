@@ -90,6 +90,16 @@
                 [attr.x2]="geodeticToScreenX(0)" [attr.y2]="viewBoxH()" class="axis-y" />
         </g>
 
+        <!-- Растровые подложки (IMAGE) — рамка-геопривязка -->
+        <g class="rasters">
+          @for (r of rasters(); track r.id) {
+          <polygon class="raster-frame"
+                   [attr.points]="rasterPointsAttr(r)">
+            <title>{{ r.name }}{{ r.path ? ' — ' + r.path : '' }}</title>
+          </polygon>
+          }
+        </g>
+
         <!-- Сохранённые линии -->
         <g class="polylines">
           @for (pl of polylines(); track pl.id) {
@@ -110,6 +120,18 @@
                     [attr.stroke-dasharray]="polylineDashArray(pl)"
                     (click)="onPolylineClick(pl, $event)" />
           }
+          }
+        </g>
+
+        <!-- Текстовые надписи (TEXT / MTEXT) -->
+        <g class="annotations">
+          @for (a of annotations(); track a.id) {
+          <text class="annotation"
+                [attr.x]="geodeticToScreenX(a.x)"
+                [attr.y]="geodeticToScreenY(a.y)"
+                [attr.font-size]="annotationFontSize(a)"
+                [attr.transform]="'rotate(' + annotationRotation(a) + ' ' + geodeticToScreenX(a.x) + ' ' + geodeticToScreenY(a.y) + ')'"
+                [attr.fill]="annotationColor(a)">{{ annotationText(a) }}</text>
           }
         </g>
 
