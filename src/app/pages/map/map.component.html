@@ -186,7 +186,7 @@
   </div>
 
   <!-- ============ ФОРМА / СПИСОК ============ -->
-  <div class="editor-section form-section">
+  <div class="editor-section form-section" [class.has-form]="mode() !== 'view'">
     <div class="section-header">
       <h2>
         @switch (mode()) {
@@ -404,12 +404,8 @@
       </div>
 
       <p class="hint">
-        Кликайте по карте, чтобы добавить вершины. Минимум 2.
-        Для замкнутого контура поставьте галочку «Замкнутая» — повторно
-        кликать в первую точку не нужно (клик по стартовой вершине сам
-        поставит галочку). В радиусе {{ SNAP_RADIUS_PX }}px курсор
-        прилипает к существующим точкам и берёт их точные X, Y, Z.
-        Ctrl+Enter или «Завершить» — сохранить.
+        Клик по карте — добавить вершину (мин. 2); клик по стартовой точке
+        замыкает контур. Ctrl+Enter — сохранить.
       </p>
       <div class="form-actions">
         <button class="btn" (click)="finishDrawLine()"

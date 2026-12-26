@@ -59,9 +59,9 @@
   background: linear-gradient(135deg, #4d96ff 0%, #3578e5 100%);
   color: white;
   border: none;
-  padding: 6px 14px;
+  padding: 5px 10px;
   border-radius: 6px;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
   cursor: pointer;
   transition: all 0.2s ease;
@@ -263,6 +263,12 @@
   max-height: 30%;
 }
 
+/* Когда открыта форма (не список) — даём ей больше места по высоте. */
+.editor-section.form-section.has-form {
+  flex-basis: 34%;
+  max-height: 55%;
+}
+
 .error-message {
   padding: 10px 16px;
   color: #c53030;
@@ -380,8 +386,8 @@
 
 .hint {
   margin: 0;
-  padding: 4px 0;
-  font-size: 12px;
+  padding: 2px 0;
+  font-size: 11px;
   color: #718096;
   font-style: italic;
 }
@@ -500,6 +506,10 @@
 
   .editor-section.form-section {
     flex: 0 0 30%;
+  }
+
+  .editor-section.form-section.has-form {
+    flex-basis: 45%;
   }
 
   .section-header {
