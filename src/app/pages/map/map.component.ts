@@ -15,6 +15,7 @@ import { FormsModule } from '@angular/forms';
 import { httpResource } from '@angular/common/http';
 import { PointApiService } from '../../core/api/point-api.service';
 import { PolylineApiService } from '../../core/api/polyline-api.service';
+import { OverviewApiService } from '../../core/api/overview-api.service';
 import {
   Point,
   PointRequest,
@@ -23,6 +24,7 @@ import {
   PolylineRequest,
   Vertex,
   LineStyle,
+  Overview,
 } from '../../core/models';
 
 type Mode = 'view' | 'create' | 'edit' | 'draw';
@@ -100,6 +102,7 @@ export class MapComponent {
 
   private readonly api = inject(PointApiService);
   private readonly polyApi = inject(PolylineApiService);
+  private readonly overviewApi = inject(OverviewApiService);
   private readonly destroyRef = inject(DestroyRef);
 
   @ViewChild('svg', { static: true }) svgRef!: ElementRef<SVGSVGElement>;
@@ -158,6 +161,14 @@ export class MapComponent {
   private readonly polylinesResource = httpResource<Polyline[]>(() => this.polyApi.listUrl, {
     defaultValue: [],
   });
+
+  private readonly overviewResource = httpResource<Overview | null>(
+    () => this.overviewApi.listUrl,
+    { defaultValue: null },
+  );
+
+  /** Флаг: карта уже спозиционирована по самому плотному тайлу. */
+  private overviewApplied = false;
 
   readonly points = computed(() => this.pointsResource.value() ?? []);
   readonly polylines = computed(() => this.polylinesResource.value() ?? []);
@@ -339,7 +350,35 @@ export class MapComponent {
       this.debounceTimer = setTimeout(() => this.debouncedBbox.set(b), 200);
     });
 
+    // Первичное позиционирование: центрируемся на самом плотном тайле
+    // (ответ /api/overview), чтобы первая отрисовка сразу попадала в район
+    // с наибольшим количеством точек и линий.
     effect(() => {
+      const overview = this.overviewResource.value();
+      if (!overview || this.overviewApplied) return;
+      if (this.userInteracted() || !this.viewBoxReady()) return;
+      const top = overview.topTiles[0];
+      if (!top) return;
+
+      this.overviewApplied = true;
+
+      this.centerX.set((top.bounds.minX + top.bounds.maxX) / 2);
+      this.centerY.set((top.bounds.minY + top.bounds.maxY) / 2);
+
+      const tileW = top.bounds.maxX - top.bounds.minX;
+      const tileH = top.bounds.maxY - top.bounds.minY;
+      const padding = 1.5;
+      const zoomX = this.viewBoxW() / (tileW * padding);
+      const zoomY = this.viewBoxH() / (tileH * padding);
+      this.zoom.set(
+        Math.max(this.MIN_ZOOM, Math.min(this.MAX_ZOOM, Math.min(zoomX, zoomY))),
+      );
+    });
+
+    // Фолбэк: если overview не пришёл (или в нём нет данных), при появлении
+    // данных вписываем их в экран.
+    effect(() => {
+      if (this.overviewApplied) return;
       const poly = this.polylines();
       const pts = this.points();
       if (this.userInteracted()) return;
@@ -512,85 +551,6 @@ export class MapComponent {
     return hasData ? { minX, maxX, minY, maxY } : null;
   }
 
-  /**
-   * Центр самой «плотной» области данных.
-   *
-   * Каждая точка учитывается один раз в своих координатах, каждая линия —
-   * один раз в своём центроиде (среднем по вершинам). По габаритному
-   * прямоугольнику всех данных строится гистограмма на сетке 20×20, и
-   * возвращается среднее положение сэмплов в самой заполненной ячейке.
-   * Это позволяет открывать карту там, где больше всего точек и линий,
-   * а не по центру пустого прямоугольника с далёкими одиночными объектами.
-   */
-  private computeDensityCenter(): { x: number; y: number } | null {
-    const samples: { x: number; y: number }[] = [];
-
-    for (const p of this.points()) {
-      samples.push({ x: p.x, y: p.y });
-    }
-
-    for (const pl of this.polylines()) {
-      const verts = pl.vertices ?? [];
-      if (verts.length === 0) continue;
-      let sx = 0;
-      let sy = 0;
-      for (const v of verts) {
-        sx += v.x;
-        sy += v.y;
-      }
-      samples.push({ x: sx / verts.length, y: sy / verts.length });
-    }
-
-    if (samples.length === 0) return null;
-
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minY = Infinity;
-    let maxY = -Infinity;
-    for (const s of samples) {
-      if (s.x < minX) minX = s.x;
-      if (s.x > maxX) maxX = s.x;
-      if (s.y < minY) minY = s.y;
-      if (s.y > maxY) maxY = s.y;
-    }
-
-    const w = Math.max(maxX - minX, 1e-9);
-    const h = Math.max(maxY - minY, 1e-9);
-
-    const GRID = 20;
-    const count = new Map<number, number>();
-    const sumX = new Map<number, number>();
-    const sumY = new Map<number, number>();
-
-    for (const s of samples) {
-      let cx = Math.floor(((s.x - minX) / w) * GRID);
-      let cy = Math.floor(((s.y - minY) / h) * GRID);
-      cx = Math.min(GRID - 1, Math.max(0, cx));
-      cy = Math.min(GRID - 1, Math.max(0, cy));
-      const key = cx * GRID + cy;
-      count.set(key, (count.get(key) ?? 0) + 1);
-      sumX.set(key, (sumX.get(key) ?? 0) + s.x);
-      sumY.set(key, (sumY.get(key) ?? 0) + s.y);
-    }
-
-    let bestKey: number | null = null;
-    let bestCount = -1;
-    for (const [key, c] of count) {
-      if (c > bestCount) {
-        bestCount = c;
-        bestKey = key;
-      }
-    }
-
-    if (bestKey === null) return null;
-
-    const n = count.get(bestKey) ?? 0;
-    return {
-      x: (sumX.get(bestKey) ?? 0) / n,
-      y: (sumY.get(bestKey) ?? 0) / n,
-    };
-  }
-
   private fitToBounds(): void {
     const bounds = this.computeDataBounds();
     if (!bounds) return;
@@ -603,11 +563,8 @@ export class MapComponent {
     const zoomY = this.viewBoxH() / (h * padding);
     const newZoom = Math.max(this.MIN_ZOOM, Math.min(this.MAX_ZOOM, Math.min(zoomX, zoomY)));
 
-    // Центрируемся по самой плотной области данных (а не по центру габаритов):
-    // так карта открывается там, где больше всего точек и линий.
-    const dense = this.computeDensityCenter();
-    this.centerX.set(dense?.x ?? (bounds.minX + bounds.maxX) / 2);
-    this.centerY.set(dense?.y ?? (bounds.minY + bounds.maxY) / 2);
+    this.centerX.set((bounds.minX + bounds.maxX) / 2);
+    this.centerY.set((bounds.minY + bounds.maxY) / 2);
     this.zoom.set(newZoom);
   }
 

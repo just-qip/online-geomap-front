@@ -89,3 +89,32 @@ export interface DxfImportResult {
   /** Предупреждения парсера. */
   warnings: string[];
 }
+
+/** Геодезические границы (bounding box) набора данных. */
+export interface Bounds {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+/** Плотность объектов (точек и линий) в одном тайле. */
+export interface TileDensity {
+  tileX: number;
+  tileY: number;
+  pointCount: number;
+  polylineCount: number;
+  totalCount: number;
+  bounds: Bounds;
+}
+
+/** Обзорная информация для первой отрисовки карты (GET /api/overview). */
+export interface Overview {
+  /** Общие границы всех точек и линий; null, если данных нет. */
+  bounds: Bounds | null;
+  /** Самые плотные тайлы, отсортированные по убыванию totalCount. */
+  topTiles: TileDensity[];
+  totalPoints: number;
+  totalPolylines: number;
+  tileSize: number;
+}
