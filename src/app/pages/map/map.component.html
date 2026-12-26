@@ -8,7 +8,7 @@
   }
 
   <!-- ============ КАРТА ============ -->
-  <div class="editor-section map-section">
+  <div class="editor-section map-section" #mapSection>
     <div class="section-header">
       <h2>Карта</h2>
       <div class="header-controls">
@@ -185,6 +185,28 @@
 
         <text x="10" y="20" class="axis-label">↑ Y (геодезическая, растёт вверх)</text>
       </svg>
+
+      <!-- Кнопки справа от карты -->
+      <div class="map-toolbar">
+        <button class="toolbar-btn" type="button" (click)="toggleFullscreen()"
+                [title]="isFullscreen() ? 'Выйти из полноэкранного режима' : 'Полноэкранный режим'">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+            <path d="M16 3h3a2 2 0 0 1 2 2v3" />
+            <path d="M8 21H5a2 2 0 0 1-2-2v-3" />
+            <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+          </svg>
+        </button>
+        <button class="toolbar-btn" type="button" (click)="printMap()" title="Печать">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="6 9 6 2 18 2 18 9" />
+            <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+            <rect x="6" y="14" width="12" height="8" />
+          </svg>
+        </button>
+      </div>
 
       @if (loading()) {
       <div class="map-loading">Загрузка…</div>

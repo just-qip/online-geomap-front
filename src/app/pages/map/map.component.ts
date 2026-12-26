@@ -107,6 +107,7 @@ export class MapComponent {
 
   @ViewChild('svg', { static: true }) svgRef!: ElementRef<SVGSVGElement>;
   @ViewChild('mapContainer', { static: true }) mapContainerRef!: ElementRef<HTMLDivElement>;
+  @ViewChild('mapSection', { static: true }) mapSectionRef!: ElementRef<HTMLDivElement>;
 
   // ---------- Размеры viewBox (в CSS-пикселях) ----------
   readonly viewBoxW = signal(800);
@@ -175,6 +176,9 @@ export class MapComponent {
 
   /** Флаг первичной загрузки данных (overview + линии + точки). */
   readonly initialLoading = signal(true);
+
+  /** Флаг: карта в полноэкранном режиме. */
+  readonly isFullscreen = signal(false);
 
   readonly points = computed(() => this.pointsResource.value() ?? []);
   readonly polylines = computed(() => this.polylinesResource.value() ?? []);
@@ -1014,6 +1018,8 @@ export class MapComponent {
 
   @HostListener('document:keydown.escape')
   onEsc(): void {
+    // В полноэкранном режиме ESC закрывает его (нативно) — форму не трогаем.
+    if (document.fullscreenElement) return;
     if (this.mode() !== 'view') this.cancelForm();
   }
 
@@ -1025,6 +1031,34 @@ export class MapComponent {
     } else {
       void this.saveForm();
     }
+  }
+
+  // ---------- Полноэкранный режим и печать ----------
+
+  toggleFullscreen(): void {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen();
+    } else {
+      void this.mapSectionRef.nativeElement.requestFullscreen();
+    }
+  }
+
+  @HostListener('document:fullscreenchange')
+  onFullscreenChange(): void {
+    this.isFullscreen.set(!!document.fullscreenElement);
+  }
+
+  @HostListener('document:keydown', ['$event'])
+  onFullscreenKeydown(e: KeyboardEvent): void {
+    // F11 в полноэкранном режиме — выходим из него (ESC закрывает нативно).
+    if (e.key === 'F11' && document.fullscreenElement) {
+      e.preventDefault();
+      void document.exitFullscreen();
+    }
+  }
+
+  printMap(): void {
+    window.print();
   }
 
   // ---------- helpers ----------
