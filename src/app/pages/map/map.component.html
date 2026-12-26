@@ -239,21 +239,21 @@
                  (ngModelChange)="form.update(f => ({...f, name: $event}))"
                  maxlength="255" placeholder="Пункт А" />
         </label>
-        <label class="form-field">
+        <label class="form-field form-field--third">
           <span>X (восток)</span>
           <input type="number"
                  [ngModel]="form().x"
                  (ngModelChange)="form.update(f => ({...f, x: +$event}))"
                  step="0.01" />
         </label>
-        <label class="form-field">
+        <label class="form-field form-field--third">
           <span>Y (север)</span>
           <input type="number"
                  [ngModel]="form().y"
                  (ngModelChange)="form.update(f => ({...f, y: +$event}))"
                  step="0.01" />
         </label>
-        <label class="form-field">
+        <label class="form-field form-field--third">
           <span>Z (высота)</span>
           <input type="number"
                  [ngModel]="form().z"
