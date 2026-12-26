@@ -122,17 +122,76 @@
 }
 
 @media (max-width: 768px) {
+  .app-container {
+    flex-direction: column;
+  }
+
   .sidebar {
-    width: 160px;
+    width: 100%;
+    flex-direction: row;
+    align-items: center;
+    padding: 8px 12px;
+    gap: 12px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+    overflow-x: auto;
 
-    .sidebar-section h3 {
-      font-size: 12px;
-      padding: 0 14px;
+    .sidebar-sections {
+      flex-direction: row;
+      overflow: visible;
     }
 
-    .sidebar-section ul li {
-      padding: 10px 14px;
-      font-size: 13px;
+    .sidebar-section {
+      margin-bottom: 0;
+      display: flex;
+      align-items: center;
+
+      h3 {
+        display: none;
+      }
+
+      ul {
+        display: flex;
+        flex-direction: row;
+        gap: 4px;
+      }
+
+      ul li {
+        padding: 8px 12px;
+        border-left: none;
+        border-radius: 6px;
+        font-size: 13px;
+        white-space: nowrap;
+      }
+
+      ul li.active {
+        background: rgba(77, 150, 255, 0.2);
+      }
     }
+
+    .sidebar-version-section {
+      margin-top: 0;
+      margin-left: auto;
+      padding: 0;
+      border-top: none;
+      background: none;
+      flex-shrink: 0;
+
+      h3 {
+        display: none;
+      }
+
+      .sidebar-version {
+        font-size: 12px;
+      }
+    }
+  }
+
+  .top-bar {
+    height: 40px;
+    padding: 0 12px;
+  }
+
+  .main-area {
+    padding: 12px;
   }
 }

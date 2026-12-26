@@ -143,8 +143,7 @@
             <text class="label"
                   [attr.x]="geodeticToScreenX(p.x) + 10"
                   [attr.y]="geodeticToScreenY(p.y) - 10">
-              №{{ p.number }} {{ p.name }}
-              @if (p.z) { · z={{ p.z }} }
+              №{{ p.number }}@if (p.name) { {{ p.name }} }
             </text>
           </g>
           }

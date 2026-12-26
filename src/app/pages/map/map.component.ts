@@ -153,8 +153,11 @@ export class MapComponent {
 
   private readonly debouncedBbox = signal<BboxQuery>(this.currentBbox());
 
+  /** Флаг: карта уже спозиционирована (overview или фолбэк) — можно грузить точки. */
+  private readonly positioned = signal(false);
+
   private readonly pointsResource = httpResource<Point[]>(
-    () => this.api.bboxUrl(this.debouncedBbox()),
+    () => (this.positioned() ? this.api.bboxUrl(this.debouncedBbox()) : undefined),
     { defaultValue: [] },
   );
 
@@ -350,29 +353,43 @@ export class MapComponent {
       this.debounceTimer = setTimeout(() => this.debouncedBbox.set(b), 200);
     });
 
-    // Первичное позиционирование: центрируемся на самом плотном тайле
-    // (ответ /api/overview), чтобы первая отрисовка сразу попадала в район
-    // с наибольшим количеством точек и линий.
+    // Первичное позиционирование: по ответу /api/overview вписываем все
+    // данные в экран. Используем точные границы данных (bounds), а если их
+    // нет — самый плотный тайл (где больше всего точек и линий).
     effect(() => {
       const overview = this.overviewResource.value();
       if (!overview || this.overviewApplied) return;
       if (this.userInteracted() || !this.viewBoxReady()) return;
-      const top = overview.topTiles[0];
-      if (!top) return;
+
+      const bounds = overview.bounds ?? overview.topTiles[0]?.bounds ?? null;
+      if (!bounds) return;
 
       this.overviewApplied = true;
 
-      this.centerX.set((top.bounds.minX + top.bounds.maxX) / 2);
-      this.centerY.set((top.bounds.minY + top.bounds.maxY) / 2);
+      const w = Math.max(bounds.maxX - bounds.minX, 1e-9);
+      const h = Math.max(bounds.maxY - bounds.minY, 1e-9);
+      const padding = 1.1;
+      const zoomX = this.viewBoxW() / (w * padding);
+      const zoomY = this.viewBoxH() / (h * padding);
 
-      const tileW = top.bounds.maxX - top.bounds.minX;
-      const tileH = top.bounds.maxY - top.bounds.minY;
-      const padding = 1.5;
-      const zoomX = this.viewBoxW() / (tileW * padding);
-      const zoomY = this.viewBoxH() / (tileH * padding);
+      this.centerX.set((bounds.minX + bounds.maxX) / 2);
+      this.centerY.set((bounds.minY + bounds.maxY) / 2);
       this.zoom.set(
         Math.max(this.MIN_ZOOM, Math.min(this.MAX_ZOOM, Math.min(zoomX, zoomY))),
       );
+
+      // Сразу фиксируем bbox по новым центру/зуму и разрешаем загрузку точек —
+      // первый bbox-запрос уходит уже по корректной области (без пустого).
+      this.debouncedBbox.set(this.currentBbox());
+      this.positioned.set(true);
+    });
+
+    // Если overview упал с ошибкой — разрешаем грузить точки по дефолтному
+    // bbox, чтобы фолбэк ниже мог их вписать.
+    effect(() => {
+      if (this.overviewResource.error() && !this.positioned()) {
+        this.positioned.set(true);
+      }
     });
 
     // Фолбэк: если overview не пришёл (или в нём нет данных), при появлении
@@ -397,6 +414,8 @@ export class MapComponent {
 
       if (!allVisible) {
         this.fitToBounds();
+        this.debouncedBbox.set(this.currentBbox());
+        this.positioned.set(true);
       }
     });
 

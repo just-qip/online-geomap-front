@@ -258,9 +258,9 @@
    Форма / список
    ============================================================ */
 .editor-section.form-section {
-  flex: 0 0 36%;
-  min-height: 250px;
-  max-height: 45%;
+  flex: 0 0 24%;
+  min-height: 160px;
+  max-height: 30%;
 }
 
 .error-message {
@@ -380,7 +380,7 @@
    ============================================================ */
 .point-list {
   flex: 1;
-  overflow-y: auto;
+  overflow: auto;
   min-height: 0;
 }
 
@@ -479,15 +479,57 @@
 }
 
 @media (max-width: 768px) {
+  .editor-panel {
+    gap: 12px;
+  }
+
   .editor-section.map-section {
-    min-height: 300px;
+    min-height: 280px;
   }
+
   .editor-section.form-section {
-    flex: 0 0 45%;
+    flex: 0 0 30%;
   }
+
+  .section-header {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .section-header h2 {
+    font-size: 14px;
+  }
+
+  .size-indicator {
+    font-size: 11px;
+    padding: 3px 8px;
+  }
+
+  .btn {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+
+  .scale-field {
+    padding: 3px 8px;
+  }
+
+  .scale-input {
+    width: 58px;
+    font-size: 11px;
+  }
+
+  .form-body {
+    padding: 12px;
+  }
+
   .form-grid,
   .style-grid {
     grid-template-columns: 1fr;
+  }
+
+  .points-table {
+    min-width: 560px;
   }
 }
 
