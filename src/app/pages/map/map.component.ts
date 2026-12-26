@@ -363,6 +363,14 @@ export class MapComponent {
 
       const bounds = overview.bounds ?? overview.topTiles[0]?.bounds ?? null;
       if (!bounds) return;
+      if (
+        !Number.isFinite(bounds.minX) ||
+        !Number.isFinite(bounds.maxX) ||
+        !Number.isFinite(bounds.minY) ||
+        !Number.isFinite(bounds.maxY)
+      ) {
+        return; // недопустимые границы (NaN/Infinity) — пропускаем позиционирование
+      }
 
       this.overviewApplied = true;
 
@@ -549,6 +557,7 @@ export class MapComponent {
     let hasData = false;
 
     for (const p of this.points()) {
+      if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
       hasData = true;
       if (p.x < minX) minX = p.x;
       if (p.x > maxX) maxX = p.x;
@@ -559,6 +568,7 @@ export class MapComponent {
     for (const pl of this.polylines()) {
       if (!pl.vertices) continue;
       for (const v of pl.vertices) {
+        if (!Number.isFinite(v.x) || !Number.isFinite(v.y)) continue;
         hasData = true;
         if (v.x < minX) minX = v.x;
         if (v.x > maxX) maxX = v.x;
