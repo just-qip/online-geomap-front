@@ -110,6 +110,8 @@
                    [attr.stroke]="polylineStrokeColor(pl)"
                    [attr.stroke-width]="polylineStrokeWidth(pl)"
                    [attr.stroke-dasharray]="polylineDashArray(pl)"
+                   [style.fill]="polylineFillColor(pl)"
+                   [style.fill-opacity]="polylineFillOpacity()"
                    (click)="onPolylineClick(pl, $event)" />
           } @else {
           <polyline class="polyline"

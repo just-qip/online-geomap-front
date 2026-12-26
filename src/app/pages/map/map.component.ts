@@ -68,6 +68,9 @@ export class MapComponent {
   /** Дефолтный цвет надписи, если в DXF цвет не задан. */
   private readonly DEFAULT_TEXT_COLOR = '#2d3748';
 
+  /** Прозрачность заливки замкнутой полилинии (площади/подложки). */
+  private readonly AREA_FILL_OPACITY = 0.28;
+
   /** Стандартные цвета AutoCAD ACI 1..9. */
   private readonly ACI_BASE: Record<number, string> = {
     1: '#FF0000',
@@ -578,6 +581,19 @@ export class MapComponent {
 
   polylineDashArray(pl: Polyline): string | null {
     return this.resolveDashArray(pl.style);
+  }
+
+  /**
+   * Цвет заливки замкнутой полилинии (площади) — совпадает с цветом контура.
+   * При выборе линии заливка остаётся «родного» цвета, а контур подсвечивается.
+   */
+  polylineFillColor(pl: Polyline): string {
+    return this.resolveStroke(pl.style);
+  }
+
+  /** Прозрачность заливки замкнутой полилинии (площади/подложки). */
+  polylineFillOpacity(): number {
+    return this.AREA_FILL_OPACITY;
   }
 
   polylinePointsAttr(pl: Polyline): string {
