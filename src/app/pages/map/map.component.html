@@ -1,5 +1,12 @@
 <div class="editor-panel">
 
+  @if (initialLoading()) {
+  <div class="loading-overlay">
+    <div class="loading-spinner"></div>
+    <div class="loading-text">Загрузка карты…</div>
+  </div>
+  }
+
   <!-- ============ КАРТА ============ -->
   <div class="editor-section map-section">
     <div class="section-header">

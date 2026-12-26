@@ -173,6 +173,9 @@ export class MapComponent {
   /** Флаг: карта уже спозиционирована по самому плотному тайлу. */
   private overviewApplied = false;
 
+  /** Флаг первичной загрузки данных (overview + линии + точки). */
+  readonly initialLoading = signal(true);
+
   readonly points = computed(() => this.pointsResource.value() ?? []);
   readonly polylines = computed(() => this.polylinesResource.value() ?? []);
   readonly loading = computed(() => this.pointsResource.isLoading());
@@ -425,6 +428,14 @@ export class MapComponent {
         this.debouncedBbox.set(this.currentBbox());
         this.positioned.set(true);
       }
+    });
+
+    // Скрываем полноэкранный спиннер, когда первичная загрузка завершилась.
+    effect(() => {
+      if (!this.initialLoading()) return;
+      if (this.overviewResource.isLoading() || this.polylinesResource.isLoading()) return;
+      if (this.positioned() && this.pointsResource.isLoading()) return;
+      this.initialLoading.set(false);
     });
 
     afterNextRender(() => {
