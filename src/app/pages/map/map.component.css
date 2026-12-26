@@ -263,12 +263,6 @@
   max-height: 30%;
 }
 
-/* Когда открыта форма (не список) — даём ей больше места по высоте. */
-.editor-section.form-section.has-form {
-  flex-basis: 34%;
-  max-height: 55%;
-}
-
 .error-message {
   padding: 10px 16px;
   color: #c53030;
@@ -506,10 +500,6 @@
 
   .editor-section.form-section {
     flex: 0 0 30%;
-  }
-
-  .editor-section.form-section.has-form {
-    flex-basis: 45%;
   }
 
   .section-header {

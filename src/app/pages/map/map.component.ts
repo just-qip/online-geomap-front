@@ -353,15 +353,15 @@ export class MapComponent {
       this.debounceTimer = setTimeout(() => this.debouncedBbox.set(b), 200);
     });
 
-    // Первичное позиционирование: по ответу /api/overview вписываем все
-    // данные в экран. Используем точные границы данных (bounds), а если их
-    // нет — самый плотный тайл (где больше всего точек и линий).
+    // Первичное позиционирование: центрируемся на самом плотном тайле (где
+    // больше всего точек и линий) и вписываем границы его данных. Если
+    // плотных тайлов нет — вписываем общие границы всех данных.
     effect(() => {
       const overview = this.overviewResource.value();
       if (!overview || this.overviewApplied) return;
       if (this.userInteracted() || !this.viewBoxReady()) return;
 
-      const bounds = overview.bounds ?? overview.topTiles[0]?.bounds ?? null;
+      const bounds = overview.topTiles[0]?.bounds ?? overview.bounds ?? null;
       if (!bounds) return;
       if (
         !Number.isFinite(bounds.minX) ||
